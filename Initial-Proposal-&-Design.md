@@ -22,7 +22,7 @@ This is great but far not enough. Our real-world applications often have to deal
 * It may need to wait for some duration (like sending reminder often need to use a "durable timer")
 * The operations need to be orchestrated with some sequence based on business need
 
-Also, those operations will be coupling with databases as databases are usually "source of truth". For example, we may want to update a record if user click the link in a reminder email, or update the record when the order status moved from "shipped" to "delivered".
+Also very importantly, those async operations will be coupling with databases as databases are usually "source of truth". For example, we may want to update a record if user click the link in a reminder email, or update the record when the order status moved from "shipped" to "delivered".
 
 As a result today, it's complicated to build a scalable/resilient business application using distributed system:
 * People put queues to represent different steps, and using consumer to executing the steps asynchronously 
