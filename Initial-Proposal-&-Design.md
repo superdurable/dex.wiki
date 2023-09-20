@@ -11,7 +11,7 @@ XDB is not a new database. It's "eXtending a database with a new async programmi
 This new "async programming model" will extend a database to a "unified + seamless solution" 
 for building complicated business applications. Nothing will be dropped from the database that it extended from. It just a huge supplement /addon to the database -- from providing only synchronous API to provide both synchronous and asynchronous programming experience. 
 
-Users will not need to depend/learn many different technologies. The development/maintenance/operation will be significantly simplified. 
+With xdb, users will not need to depend/learn many technologies -- the development/maintenance/operation will be significantly simplified. 
 
 ## Start with the problem
 In our current industry, there are already many excellent database products -- from SQL to NoSQL, and to even "NewSQL". They all 
