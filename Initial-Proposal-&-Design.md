@@ -6,7 +6,7 @@ design of how all the components work together. Finally it comes with a backgrou
 # Goal
 
 ## What is XDB
-XDB is not a new database. It's "eXtending a database with a new async programming model" ( Maybe more in the future, see FAQ).
+XDB is not a new database. It's "eXtending a database with a new async programming model".
 
 This new "async programming model" will extend a database to a "unified + seamless solution" 
 for building complicated business applications. Nothing will be dropped from the database that it extended from. It just a huge supplement /addon to the database -- from providing only synchronous API to provide both synchronous and asynchronous programming experience. 
@@ -31,6 +31,13 @@ As a result today, it's complicated to build a scalable/resilient business appli
 
 
 ## The new async programming model that is unified with databases
+The "iWF async programming model" could work seamlessly with any database, to be the same thing to users. 
+
+## Some renamings from iWF
+
+* Workflow --> Process
+* WorkflowState --> AsyncState
+* ObjectWorkflow --> ObjectProcess (the interface/base class of iWF/xdb SDKs)
 
 # Tech Stack and high-level design
 
@@ -39,4 +46,4 @@ As a result today, it's complicated to build a scalable/resilient business appli
 # Background 
 
 # FAQ
-## What will be more in the future
+## What will be more "extension" in the future
