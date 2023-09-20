@@ -30,7 +30,7 @@ As a result today, it's complicated to build a scalable/resilient business appli
 * To avoid the code to be scattered, some use "workflow" services or programming model like "Step Functions/Conductor/iWF" to orchestrate the API -- but as a result, have to deal with transporting data back and forth with databases. 
 
 
-## The new async programming model that is unified with databases
+## Async programming model that can be part of a database
 The "iWF async programming model" could work seamlessly with any database, to be the same thing to users. 
 
 ## Some renamings from iWF
