@@ -38,12 +38,72 @@ Those solutions are complicated:
 
 ## The new solution: async programming framework as part of a database
 
-The solution is inspired by iWF programming model. 
-The "iWF async programming model" could work seamlessly with any database, to be the same thing to users. 
+What if a database can provide async programming model out of the box?
+* Users will not need different dependencies to build applications
+* No need to sync/transport data between databases and others
 
+The iWF programming model is a perfect fit for this idea. It could work seamlessly with any database.
+
+In iWF framework, users will define a "persistence schema" for storing custom data as "data attributes". Then other two basic components of an iWF workflow: "WorkflowState" and "RPC", user will write code to read and write the data. In the python SDK [example](https://github.com/indeedeng/iwf-python-samples/tree/main)(because python is shorter. Java and Golang SDKs are also available in iWF):
+```python
+class SubmitState(WorkflowState[Form]):
+    def execute(self, ctx: WorkflowContext, input: Form, command_results: CommandResults, persistence: Persistence,
+                communication: Communication,
+                ) -> StateDecision:
+        persistence.set_data_attribute(data_attribute_form, input)
+        persistence.set_data_attribute(data_attribute_status, "waiting")
+        print(f"API to send verification email to {input.email}")
+        return StateDecision.single_next_state(VerifyState)
+
+class VerifyState(WorkflowState[None]):
+...
+
+class UserSignupWorkflow(ObjectWorkflow):
+    def get_workflow_states(self) -> StateSchema:
+        return StateSchema.with_starting_state(SubmitState(), VerifyState())
+
+    def get_persistence_schema(self) -> PersistenceSchema:
+        return PersistenceSchema.create(
+            PersistenceField.data_attribute_def(data_attribute_form, Form),
+            PersistenceField.data_attribute_def(data_attribute_status, str),
+            PersistenceField.data_attribute_def(data_attribute_verified_source, str),
+        )
+
+    def get_communication_schema(self) -> CommunicationSchema:
+...
+
+    @rpc()
+    def verify(
+            self, source: str, persistence: Persistence, communication: Communication
+    ) -> str:
+        status = persistence.get_data_attribute(data_attribute_status)
+        if status == "verified":
+            return "already verified"
+        persistence.set_data_attribute(data_attribute_status, "verified")
+        persistence.set_data_attribute(data_attribute_verified_source, source)
+        communication.publish_to_internal_channel(verify_channel)
+        return "done"
+```
+
+You can read more details in the [iWF wiki](https://github.com/indeedeng/iwf/wiki/Basic-concepts-overview).
+
+It would be much nicer if the persistence schema of the above workflow can be mapped directly to a database schema like this:
+```python
+class UserSignupWorkflow(ObjectWorkflow):
+    def get_workflow_states(self) -> StateSchema:
+...
+
+    def get_persistence_schema(self) -> PersistenceSchema:
+        return PersistenceSchema.create(
+            table_name = "user",
+            PersistenceField.data_attribute_def(data_attribute_form, Form),
+            PersistenceField.data_attribute_def(data_attribute_status, str),
+            PersistenceField.data_attribute_def(data_attribute_verified_source, str),
+        )
+```
 With xdb, users will not need to depend/learn many technologies -- the development/maintenance/operation will be significantly simplified. 
 
-## Some renamings from iWF
+## Some difference from iWF
 
 * Workflow --> Process
 * WorkflowState --> AsyncState
