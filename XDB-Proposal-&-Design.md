@@ -538,6 +538,8 @@ TODO
 # FAQ
 TODO 
 #### What will be more "extension" in the future
+* Search Attribute
+* Caching
 #### How to support multiple tables of a single process 
 #### How to support additional read using options
 #### How to support additional write using API
