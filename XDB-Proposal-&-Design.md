@@ -303,7 +303,8 @@ When a new record is inserted, CDC/MessageQueue will deliver it to AsyncService,
 |:---------------|:----|:----| 
 |     id(PK)| string      | the timer id  |
 | firing_time|datetime| the firing time|
-| info| blob| additional info for future, like debugging|
+| timer_type| string| process_timeout or timer_command|
+| info| blob| additional info like process_execution_id, state_execution_id|
 
 This is a critical table that CDC/MessageQueue/AsyncService will be using. 
 
@@ -327,6 +328,183 @@ Secondary unique index:
 
 This table represents the InternalQueue, which stores the messages for the queue.
 API service will write messages into this table, and also checking if the process_execution has met the required InternalQueueCommands.
+
+## How XDB works with example and details
+
+Here uses this ["User Signup Workflow"](https://github.com/indeedeng/iwf-python-samples#user-sign-up-workflow) as an example, show the worker and external application code, and how they execute through the XDB service, with details of how the above xdb system tables work together.
+
+### Business Requirements
+The requirements are copied from the iWF samples ["User Signup Workflow"](https://github.com/indeedeng/iwf-python-samples#user-sign-up-workflow) :
+* User fills a form and submit to the system with email
+* System will send an email for verification
+* User will click the link in the email to verify the account
+* If not clicking, a reminder will be sent every X hours
+
+### User database schema
+For this use case, user just need a "user_sign_up" table:
+| Column | Type| Description                                                                                                                                       | 
+|:---------------|:----|:----| 
+|     user_id(PK)| string      | the user id  |
+| form| blob| the other static user info that submitted from sign-up form, use blob for simplification|
+| status| string| the status of this user account: "waiting" or "verified" |
+| source| string| the source of where this is verified at|
+
+### Application Code
+
+The worker application code is mostly the same as iWF, with slightly different at the PersistenceSchema, like we have mentioned above:
+```python
+class SubmitState(AsyncState[None]):
+    def execute(self, ctx: WorkflowContext, input: Form, command_results: CommandResults, communication: Communication,
+                ) -> StateDecision:
+        input = persistence.get_data_attribute("form") # the initial data attributes will be set when starting the process, as like https://github.com/indeedeng/iwf/issues/278 so that database is source of truth before sending emails
+        print(f"API to send verification email to {input.email}")
+        return StateDecision.single_next_state(VerifyState)
+
+
+class VerifyState(AsyncState[None]):
+    def wait_until(self, ctx: WorkflowContext, input: T, communication: Communication,
+                   ) -> CommandRequest:
+        return CommandRequest.for_any_command_completed(
+            TimerCommand.timer_command_by_duration(
+                timedelta(hours=24)
+            ), 
+            InternalQueueCommand.by_name("verify"),
+        )
+
+    def execute(self, ctx: WorkflowContext, input: T, command_results: CommandResults, persistence: Persistence,
+                communication: Communication,
+                ) -> StateDecision:
+        form = persistence.get_data_attribute("form")
+        if (
+                command_results.internal_queue_commands[0].status
+                == QueueCommandStatus.RECEIVED
+        ):
+            print(f"API to send welcome email to {form.email}")
+            return StateDecision.graceful_complete_workflow("done")
+        else:
+            print(f"API to send the a reminder email to {form.email}")
+            return StateDecision.single_next_state(VerifyState)
+
+
+class UserSignupProcess(ObjectProcess):
+    def get_workflow_states(self) -> StateSchema:
+        return StateSchema.with_starting_state(SubmitState(), VerifyState())
+
+    def get_persistence_schema(self) -> PersistenceSchema:
+        return PersistenceSchema.create(
+            table_name = "user_sign_up"
+            primary_key = "user_id", primary_key_type = "string",
+            PersistenceField.data_attribute_def(col_name = "form", Form),
+            PersistenceField.data_attribute_def(col_name = "status", str),
+            PersistenceField.data_attribute_def(col_name = "source", str),
+        )
+
+    def get_communication_schema(self) -> CommunicationSchema:
+        return CommunicationSchema.create(
+            CommunicationMethod.internal_channel_def("verify", None)
+        )
+
+    @rpc()
+    def verify(
+            self, source: str, persistence: Persistence, communication: Communication
+    ) -> str:
+        status = persistence.get_data_attribute("status")
+        if status == "verified":
+            return "already verified"
+        persistence.set_data_attribute("status", "verified")
+        persistence.set_data_attribute("source", source)
+        communication.publish_to_internal_channel("verify")
+        return "done"
+```
+The code to start a process will be like below
+```python
+
+client.start_object_process("user-signup-process-"+user_id, UserSignupProcess, user_id , None,  # None because the startingState doesn't need input
+    ProcessStartOptions(
+       initial_upsert_data_attributes = {
+           "form": form_input, 
+           "status": "waiting",
+       }
+    )
+)
+
+```
+### Execution Model
+
+With the above setup(user database, worker and external application code), here is how they will be executed internally in XDB service:
+
+#### client.start_object_process
+This request is sent to the API service of a XDB service. The API service will atomically(using database transaction):
+* Insert a new record into `xdb_sys_process_execution` if not exists 
+* Insert a new record into `xdb_sys_timer_task`
+* Because `UserSignupProcess` has a starting state, API service will also insert a new record to `xdb_sys_async_state_execution`
+  * SubmitState doesn't implement `wait_until`, so the `wait_until_status` will be "skipped"
+
+### CDC->Pulsar->AsyncService 1
+The AsyncService will receive two events because of the above transaction in the user database:
+* A new timer
+* A new AsyncStateExecution 
+
+For the new timer, AsyncService will produce a new "delayed message" back to Plusar to wait for the timer to fire. 
+When the timer fires, AsyncService will call back to API service to process the timer. Here omits this timeout flow, to focus on the happy case. It should be straightforward to implement the timeout in API service. 
+
+For the new AsyncStateExecution, AsyncService will make a callback to worker application to execute the `SubmitState.execute` API implementation. The worker implementation will then send an email to user. The callback is controlled with backoff retry which can be easily done with Pulsar. 
+
+`SubmitState.execute` returns a StateDecision to go to next state. On receiving this StateDecision, AsyncService will atomically:
+* update the status of the current AsyncStateExecution
+* write a new AsyncStateExecution for the next state `VerifyState` 
+
+### CDC->Pulsar->AsyncService 2
+The new AsyncStateExecution for `VerifyState` again will go through CDC->Pulsar and finally delivered to AsyncService as another event.
+
+This time, the state needs `wait_until` API. So AsyncService will call back to worker application `VerifyState.wait_until` to execute the API implementation. It will return:
+```
+CommandRequest.for_any_command_completed(
+            TimerCommand.timer_command_by_duration(
+                timedelta(hours=24)
+            ), 
+            InternalQueueCommand.by_name("verify"),
+        )
+```
+To handle this commandRequest, AsyncService will atomically:
+* check if the `InternalQueue` of "verify" has any message to complete the command. 
+* if there is no, it will then mark the status to "waiting_commands_completed" with the commandRequest
+* it will also write a new record to the xdb_sys_timer_tasks for the TimerCommand of 24 hours
+
+### CDC->Pulsar->AsyncService 3
+AsynService will receive an event for the new timer task that just added. Similarly like last time, it will produce a "delayed deliver message" to Pulsar for waiting the timer to fire.
+
+### After 24 hours
+Assuming nothing changes for 24 hours, so the timer fires as the "delayed delivered message" arrives. 
+AsyncService will receive this delayed message, and call API service for this timer firing
+
+### API service handling timer fires
+
+Now API service will check if this timer firing is enough to complete commandRequest of the stateExecution. If not enough, it will continue to wait. 
+
+In this case, it's enough -- because the commandRequest is "any_command_completed(...)". 
+
+Therefore, it will:
+* mark the wait_unti_status as "completed", and "execute_status" as "running"
+* clean up the timer tasks
+
+### CDC->Pulsar->AsyncService 3
+On receiving event that an AsyncStateExecution is "running", AsyncService will then invoke the `VerifyState.execute` API with the commandResults. The commandResults contain information that the timer has fired, but no message received for the InternalQueue.
+
+Therefore, worker application will go to the branch to send a "Reminder Email" to user, and then return a StateDecision to go back to the VerifyState again.
+
+On receiving the StateDecision, AsyncService will mark the current StateExecution as completed, and insert a new record for AsyncStateExecution.
+
+**Then, the same thing will happen again like in "CDC->Pulsar->AsyncService 2" and "CDC->Pulsar->AsyncService 3" to execute the new AsyncStateExecution.**
+
+### Invoke verify RPC within 24 hours
+This time, the signup user clicks a link in the email, which will invoke an RPC as external application:
+```python
+client.invoke_rpc(username, UserSignupWorkflow.verify, source)
+```
+
+### API service handles RPC request
+
 
 # Background 
 TODO 
