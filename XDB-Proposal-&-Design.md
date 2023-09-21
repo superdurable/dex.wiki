@@ -120,7 +120,9 @@ class UserSignupWorkflow(ObjectWorkflow):
 ...
 ```
 
-This means that that the same workflow code will be operating directly on the database:
+See "table_name", "primry_key" and "col_name".
+
+These mean that that the same workflow code will be operating directly on the database:
 * Each workflow execution will be mapped to a row of table "user" 
 * To map to a specific row, the workflowId is the "primary_key" of the table "id"
 * Attributes "data_attribute_form", "data_attribute_status" and "data_attribute_verified_source" are mapped to the columns of the table
@@ -196,9 +198,27 @@ The `waitUntil` API will be invoked if implemented to return some commands. Afte
 ## XDB architecture
 <img width="1049" alt="Screenshot 2023-09-21 at 11 31 36 AM" src="https://github.com/xdblab/xdb/assets/4523955/77d1e54c-26f4-476e-9724-f87298007fe3">
 
+There two main parts of xdb service: API service and Async service. 
+
+The API service is responsible for the synchronous API requests like start/stop a process, from external applications that need to interact with the process. 
+
+The API service depends on the user database. For example, when starting a process, it will write some records in the user database, to record that a process is started with an AsyncState to execute. 
+
+Then the record of the executing the AsyncState will be delivered to a MessageQueue via CDC. AsyncService will then invoke the worker application's REST APIs(exposed via xdb SDK)
+
+More details to help you understand:
+* The user database will have to "install" some xdb table schemas in order to run a xdb service. Like mentioned above, it will need tables for ProcessExecutions, AsyncStateExecutions as "xdb system tables".
+* The new xdb system tables will work together with user's other table for their business. XDB will access to both user custom tables for the Persistence API. 
+  * For example, when AsyncService invoking an AsyncState's execute API, it need to provide the requested data attributes. AsyncService will then read from user custom tables. When execute API is returned with some decision to update the data attributes, and also moving to next AsyncStates, AsyncService will atomically update the values in user custom tables, and inserting a new record for a new AsyncStateExecution.
+  * The new record of AsyncStateExecution will then be delivered to MessageQueue again 
+* The AsyncService will need to invoke worker application with backoff retry as defined in the StateOptions of the AsyncState
+* The AsyncService will need to process the timer command as a durable timer service. There will be a "TimerTask" xdb system tables that deliver the timer task to AsyncService to process. 
+
+More details will be provided with example in the "Detailed Design" section.
+
 ## Dependencies to choose
 
-# More detailed design with example
+# Detailed design
 
 # Background 
 
