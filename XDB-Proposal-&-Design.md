@@ -38,6 +38,7 @@ Those solutions are complicated:
 
 ## The new solution: async programming framework as part of a database
 
+The solution is inspired by iWF programming model. 
 The "iWF async programming model" could work seamlessly with any database, to be the same thing to users. 
 
 With xdb, users will not need to depend/learn many technologies -- the development/maintenance/operation will be significantly simplified. 
