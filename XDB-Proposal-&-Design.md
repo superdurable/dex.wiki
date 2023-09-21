@@ -8,8 +8,7 @@ design of how all the components work together. Finally it comes with a backgrou
 ## What is XDB
 XDB is not a new database. It's "eXtending a database with a new async programming model".
 
-This new "async programming model" will extend a database to a "unified + seamless solution" 
-for building complicated business applications. Nothing will be dropped from the database that it extended from -- all the existing functionalities of a database will be kept. With this extension, a database will provide both synchronous and asynchronous programming experience. 
+This means nothing will be dropped from the database that it extended from -- all the existing functionalities of a database will be kept. With this extension, a database will provide both synchronous and asynchronous programming experience. 
 
 Internally, xdb utilize database CDC(change data capture) + message queue as implementation, which is a popular design pattern for async programming in the industry. Therefore, from another point of view, xdb creates an abstraction of this design pattern, so that users don't need to implement this pattern themselves. 
 
