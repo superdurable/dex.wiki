@@ -7,24 +7,26 @@ This is the design and proposal doc of xdb project. It will starts with the goal
 ## What is XDB
 XDB is not a new database. It's "eXtending a database with an async programming model".
 
-This means nothing will be dropped from the database that it extended from -- all the existing functionalities of a database will be kept. With this extension, a database will provide both synchronous and asynchronous programming experience. 
+This means nothing will be dropped from the database that it extended from -- all the existing functionalities of a database will be kept. With XDB, a database will provide both synchronous and asynchronous programming experience. 
 
-Internally, xdb utilize database CDC(change data capture) + message queue as implementation, which is a popular design pattern for async programming in the industry. Therefore, from another point of view, xdb creates an abstraction of this design pattern, so that users don't need to implement this pattern themselves(which requires to deal with a lot of low level details of a database). 
+Internally, xdb utilize database CDC(change data capture) + message queue as implementation, which is a popular design pattern for async programming in the industry. Therefore, from another point of view, xdb creates an abstraction of this design pattern. So that users don't need to implement this pattern themselves(which requires to deal with a lot of low level details of a database). 
 
 ## Start from the problem
 As of today, there are many excellent database products -- from SQL to NoSQL, and to even "NewSQL". They all 
 provide "synchronous" APIs for applications. For example, a request is made from application to insert a record/row/document, then a database will process and respond back the result synchronously. 
 
-This is great but far not enough. The real-world applications often have to deal with "asynchronous process". For example, placing an order means inserting some database records first, then call external service for sending emails, reminders, or tracking order status. Those operations after inserting the database records are "asynchronous":
-* There is no builtin/easy way to atomically inserting database records and also call external service
+This is great but far not enough. The real-world applications often have to deal with "asynchronous process". For example in e-commerce, placing an order means inserting some database records first, then call external service for sending emails, reminders, or tracking order status in the background. 
+
+Those operations after inserting the database records are "asynchronous":
+* There is no builtin/easy way to atomically inserting database records and also call external services
 * Communicating with other services often need backoff retry for resiliency (eventual consistency)
 * It may need to wait for some duration (like sending reminder often need to use a "durable timer")
 * The operations need to be orchestrated with some sequence based on business need
 
-Additionally, those async operations are usually coupling with databases, because databases are usually the "source of truth" for read/write. For example, user may want to update a record if user click the link in a reminder email, or update the record when the order status moved from "shipped" to "delivered".
+Additionally, those async operations are usually coupling with databases, because databases are usually the "source of truth" for read/write data. For example, we may want to update a record if user click the link in a reminder email, or update the record when the order status moved from "shipped" to "delivered".
 
 Today to build an reliable and scalable async process:
-* People put queues to represent different steps, and using consumer to executing the steps asynchronously 
+* People put queues to represent different steps, and using consumer workers to executing the steps asynchronously 
 * People build their own "durable timer services" to persist a timer, or use cron job to run periodically to hack/work around 
 * People use "workflow" services or programming model like "Step Functions/Conductor/iWF" to orchestrate the API for databases/services
 * People use database CDC(change data capture) + message queue to build async logic after database changes
@@ -44,7 +46,10 @@ What if a database can provide async programming model out of the box?
 The iWF programming model is a perfect fit for this idea. It could work seamlessly with any database.
 
 ### What is iWF programming model
-In iWF framework, users will define a "persistence schema" for storing custom data as "data attributes". Then other two basic components of an iWF workflow: "WorkflowState" and "RPC", user will write code to read and write the data. In the python SDK [example](https://github.com/indeedeng/iwf-python-samples/tree/main)(because python is shorter. Java and Golang SDKs are also available in iWF):
+In iWF framework, users will define a "persistence schema" for storing custom data as "data attributes". 
+The persistence is accessible for other two basic components of an iWF workflow: "WorkflowState" and "RPC". User will write code to read and write the data of the persistence. 
+
+In the python SDK [example](https://github.com/indeedeng/iwf-python-samples/tree/main)(because python is shorter. Java and Golang SDKs are also available in iWF):
 ```python
 class SubmitState(WorkflowState[Form]):
     def execute(self, ctx: WorkflowContext, input: Form, command_results: CommandResults, persistence: Persistence,
@@ -90,19 +95,19 @@ class UserSignupWorkflow(ObjectWorkflow):
 ```
 
 You can read more details in the [iWF wiki](https://github.com/indeedeng/iwf/wiki/Basic-concepts-overview). The iWF programming model is really simple to understand, here is a brief summary:
-* WorkflowState is the basic unit of async programming. It contains two methods to implement by user code: "waitUntil" and "execute". 
-  * "waitUntil" is invoked by server firstly if implemented, to return some commands for server to wait for. Once commands are completed, 
+* WorkflowState is the basic unit of a async process(called workflow). It contains two methods to implement by user code: "waitUntil" and "execute". 
+  * "waitUntil" is invoked by iWF server firstly if implemented, to return some commands for server to wait for. Once commands are completed, 
   * "execute" is invoked to return a StateDecision.
   * The commands can be TimerCommand (as durable timer), or ChannelCommand(wait for some data), or a combination of them.
   * StateDecision will be going to next states, completing/failing workflow, etc. 
-* RPC is for external application to interact with the workflow after it started. Also implement by user code, and invoked by server.
+* RPC is for external application to interact with the workflow after it started. Also implemented by user code, and invoked by server.
 * Persistence is the data that can be accessed in the above WorkflowState/RPC programming. 
 
 
 ### Seamless working with the database
-Since iWF programming model provide "Persistence", it would be much nicer if the persistence schema of the above workflow can be mapped directly to a database scheme, rather than having it as a separate storage outside of database.
+Since iWF programming model provides "Persistence", it would be much nicer if the persistence schema of the above workflow can be mapped directly to a database scheme, rather than having it as a separate storage outside of database.
 
-User will define the PersistenceSchema like this with additional information to associate with their database:
+If user will define the PersistenceSchema like this with additional information to associate with their database:
 ```python
 class UserSignupWorkflow(ObjectWorkflow):
     def get_workflow_states(self) -> StateSchema:
@@ -121,7 +126,7 @@ class UserSignupWorkflow(ObjectWorkflow):
 
 See "table_name", "primry_key" and "col_name".
 
-These mean that that the same workflow code will be operating directly on the database:
+These mean that that the same workflow code will be operating **directly** on the database:
 * Each workflow execution will be mapped to a row of table "user" 
 * To map to a specific row, the workflowId is the "primary_key" of the table "id"
 * Attributes "data_attribute_form", "data_attribute_status" and "data_attribute_verified_source" are mapped to the columns of the table
@@ -150,7 +155,7 @@ We will drop some functionalities from iWF for now
 * SignalChannel: this is a deprecated concept in iWF. Technically InternalChannel/InternalQueue will do the same thing 
 
 ### New functionalities to add 
-Something new will/may be added in the future. To keep this proposal simple, they are just briefly described:
+Something will/may be added in the future. To keep this proposal simple, they are just briefly described:
 
 * SharedQueue: as opposed to InternalQueue, it's shared across multiple ProcessExecutions 
 * Read/write with transaction across multiple tables
@@ -164,7 +169,7 @@ This section will describe the high level design of this project.
 It will start from xdb users' point of view -- what is the interaction between xdb applications and xdb service.
 And then go to the architecture of xdb service -- how xdb service interact with its dependencies.
 
-Finally we discuss the actual dependencies that this project will start with.
+Finally we discuss the actual dependencies that this project will start with -- Apache Pulsar.
 
 These are the component names that we will be using:
 
@@ -172,7 +177,7 @@ These are the component names that we will be using:
 * **external application**: the application that needs to interact with the process: process, stop, waitForCompletion, getResults, invoking RPC etc
 * **xdb service**: the service of xdb as an extension of the user database
 * **xdb api service**: part of an xdb service: the API service handles synchronous request from external applications
-* **xdb async service**: the of an xdb service: the Async service implements the async implementation like invoking AsyncStatewith backoff retry,  durable timers, etc
+* **xdb async service**: another part of an xdb service: the Async service implements the async implementation like invoking AsyncStatewith backoff retry,  durable timers, etc
 * **user database**: the user database that xdb will be depending and extending from
 * **CDC**: dependency of xdb service. Change data capture of the user database
 * **Message Queue**: dependency of xdb service. the message queue that xdb will be used for consuming CDC streams, and implementing backoff retry and durable timers
