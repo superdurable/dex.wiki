@@ -289,6 +289,7 @@ Because of "IdReusePolicy" of ProcessId, "is_current" is needed to know which is
 | info | blob| static info includes StateOptions|
 | wait_until_status| string| skipped(if waitUntil API is skipped), running, waiting_commands_completed, completed|
 | wait_until_commands| blob| the command details that will be waiting for|
+| wait_until_command_results| blob| the command completed results that have got so far|
 | execute_status| string| not_started, running, completed|
 | last_state_api_invoked_time| datetime| last time that invoking the state APIs(waitUntil/execute) for backoff retry|
 
@@ -413,7 +414,7 @@ class UserSignupProcess(ObjectProcess):
             return "already verified"
         persistence.set_data_attribute("status", "verified")
         persistence.set_data_attribute("source", source)
-        communication.publish_to_internal_channel("verify")
+        communication.publish_to_internal_queue("verify")
         return "done"
 ```
 The code to start a process will be like below
@@ -450,6 +451,8 @@ When the timer fires, AsyncService will call back to API service to process the 
 
 For the new AsyncStateExecution, AsyncService will make a callback to worker application to execute the `SubmitState.execute` API implementation. The worker implementation will then send an email to user. The callback is controlled with backoff retry which can be easily done with Pulsar. 
 
+Note that before AsyncService invoke the State APIs, it will load the data from user tables according to the PersistenceLoadingPolicy. 
+
 `SubmitState.execute` returns a StateDecision to go to next state. On receiving this StateDecision, AsyncService will atomically:
 * update the status of the current AsyncStateExecution
 * write a new AsyncStateExecution for the next state `VerifyState` 
@@ -471,14 +474,14 @@ To handle this commandRequest, AsyncService will atomically:
 * if there is no, it will then mark the status to "waiting_commands_completed" with the commandRequest
 * it will also write a new record to the xdb_sys_timer_tasks for the TimerCommand of 24 hours
 
-### CDC->Pulsar->AsyncService 3
+#### 4: CDC->Pulsar->AsyncService 3
 AsynService will receive an event for the new timer task that just added. Similarly like last time, it will produce a "delayed deliver message" to Pulsar for waiting the timer to fire.
 
-### After 24 hours
+#### 5: After 24 hours
 Assuming nothing changes for 24 hours, so the timer fires as the "delayed delivered message" arrives. 
 AsyncService will receive this delayed message, and call API service for this timer firing
 
-### API service handling timer fires
+#### 6: API service handling timer fires
 
 Now API service will check if this timer firing is enough to complete commandRequest of the stateExecution. If not enough, it will continue to wait. 
 
@@ -486,25 +489,49 @@ In this case, it's enough -- because the commandRequest is "any_command_complete
 
 Therefore, it will:
 * mark the wait_unti_status as "completed", and "execute_status" as "running"
+* add the timer fired to the "wait_until_command_results"
 * clean up the timer tasks
 
-### CDC->Pulsar->AsyncService 3
+#### 7: CDC->Pulsar->AsyncService 4
 On receiving event that an AsyncStateExecution is "running", AsyncService will then invoke the `VerifyState.execute` API with the commandResults. The commandResults contain information that the timer has fired, but no message received for the InternalQueue.
 
 Therefore, worker application will go to the branch to send a "Reminder Email" to user, and then return a StateDecision to go back to the VerifyState again.
 
 On receiving the StateDecision, AsyncService will mark the current StateExecution as completed, and insert a new record for AsyncStateExecution.
 
-**Then, the same thing will happen again like in "CDC->Pulsar->AsyncService 2" and "CDC->Pulsar->AsyncService 3" to execute the new AsyncStateExecution.**
+#### 7: CDC->Pulsar->AsyncService 5 + 6
 
-### Invoke verify RPC within 24 hours
+**Then, the same thing will happen again like in "CDC->Pulsar->AsyncService 2" and "CDC->Pulsar->AsyncService 3" to execute the new AsyncStateExecution's `wait_until` and start at timer.** 
+
+#### 8: Invoke verify RPC within 24 hours
 This time, the signup user clicks a link in the email, which will invoke an RPC as external application:
 ```python
 client.invoke_rpc(username, UserSignupWorkflow.verify, source)
 ```
 
-### API service handles RPC request
+#### 9: API service handles RPC request
+When the API service handles this request, it will invoke the RPC API implementation in worker application. 
 
+Similar to AsyncService invoke the State APIs,  before invoking RPC, API service will load the data from user tables according to the PersistenceLoadingPolicy. 
+
+The `UserSignupProcess.verify` will be invoked and return a response:
+* update the data attribute "status" to "verified"
+" update the data attribute "source" to "email"
+" publish a message to the InternalQueue "verify". 
+
+This RPC response will be processed by API service, atomically:
+* update the "user_sign_up" table columns "status" and "source"
+* check if the new message to be added to InternalQueue "verify" can be enough to complete a stateExecution
+  * if not, then just add it to the queue
+  * if yes, then add the message to the "wait_until_command_results", mark the wait_until_status to completed and execute_status to running
+
+
+#### 7: CDC->Pulsar->AsyncService 7
+On receiving event that an AsyncStateExecution is "running", AsyncService will then invoke the `VerifyState.execute` API with the commandResults. 
+
+This timer, the commandResults contain information that the InternalQueueCommand has completed. So it will send an "welcome email" to signup user, and return a StateDecision to complete the process. 
+
+On receiving the StateDecision, AsyncService will mark the stateExecution as completed, and the processExecution as completed.
 
 # Background 
 TODO 
