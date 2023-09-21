@@ -269,7 +269,7 @@ Below are the system tables that will be required:
 | status| string| running/timeout/completed/failed|
 | start_time| datetime| the start time|
 | timeout_seconds| int| the timeout|
-| additional_info| blob| store additional info like tableName and primary_key value, use blob for extension|
+| info| blob| store additional static info like processType, workerUrl, tableName and primary_key value, use blob for extension|
 
 Secondary indexes:
 * (process_id, is_current)
@@ -286,10 +286,47 @@ Because of "IdReusePolicy" of ProcessId, "is_current" is needed to know which is
 |     state_execution_number(PK)| int      | the number to indicate this is Xth execution of the async_state_id  |
 | status| string| running/completed/timeout/fail|
 | input| blob| input of the state execution|
-| skip_wait_until| bool| if waitUntil API is skipped|
-| last_invoked_time| datetime| last time that invoking the state APIs
+| info | blob| static info includes StateOptions|
+| wait_until_status| string| skipped(if waitUntil API is skipped), running, waiting_commands_completed, completed|
+| wait_until_commands| blob| the command details that will be waiting for|
+| execute_status| string| not_started, running, completed|
+| last_state_api_invoked_time| datetime| last time that invoking the state APIs(waitUntil/execute) for backoff retry|
 
-The primary key is composed by two columns: process_execution_id, async_state_id and state_execution_number. They together uniquely identify a state execution. 
+The primary key is composed by three columns: process_execution_id, async_state_id and state_execution_number. They together uniquely identify a state execution. 
+
+This is a critical table that CDC/MessageQueue/AsyncService will be using. 
+
+When a new record is inserted, CDC/MessageQueue will deliver it to AsyncService, which will then start invoking the State APIs for user worker applications. 
+
+#### xdb_sys_timer_tasks
+| Column | Type| Description                                                                                                                                       | 
+|:---------------|:----|:----| 
+|     id(PK)| string      | the timer id  |
+| firing_time|datetime| the firing time|
+| info| blob| additional info for future, like debugging|
+
+This is a critical table that CDC/MessageQueue/AsyncService will be using. 
+
+When a new record is inserted, CDC/MessageQueue will deliver it to AsyncService, which will start a "delayed message" for durable timer. When the timer fire, the AsyncService will invoke the API service for processing the timer firing event. 
+
+The "wait_until_commands" in "xdb_sys_async_state_execution" will be referring to this table if there is a "TimerCommand". This means that when "waitUntil" API returns a timerCommand, API service will update the "xdb_sys_async_state_execution" and also inserting a new record for this xdb_sys_timer_tasks.
+
+Similarly, to implement the process timeout for the whole process execution, API service will also insert a new timer record when inserting a "xdb_sys_process_execution". 
+
+#### xdb_sys_internal_queue
+| Column | Type| Description                                                                                                                                       | 
+|:---------------|:----|:----| 
+|     process_execution_id(PK)| string      | the process execution id  |
+|     queue_name(PK)| string| the name of the queue|
+|     sequence_id(PK)| int| the auto increment id for FIFO sequence of the queue|
+|     message_id| string| an id for deduping messages received from external applications|
+|     message| blob| the value of the message|
+
+Secondary unique index:
+* (process_execution_id, queue_name, message_id)
+
+This table represents the InternalQueue, which stores the messages for the queue.
+API service will write messages into this table, and also checking if the process_execution has met the required InternalQueueCommands.
 
 # Background 
 TODO 
