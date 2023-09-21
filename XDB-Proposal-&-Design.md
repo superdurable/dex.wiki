@@ -127,7 +127,7 @@ These mean that that the same workflow code will be operating directly on the da
 * To map to a specific row, the workflowId is the "primary_key" of the table "id"
 * Attributes "data_attribute_form", "data_attribute_status" and "data_attribute_verified_source" are mapped to the columns of the table
 
-And the rest of the code is exactly the same:
+And the rest of the code is mostly the same:
 * Any `persistence.get_data_attribute(...)` is reading from the table row
 * Any `persistence.set_data_attribute(...)` is writing into the table row
 * The persistence read/write in a WorkflowState/RPC can be atomic if using [locking for persistence policy](https://github.com/indeedeng/iwf/wiki/Persistence#persistence-loading-policy)
