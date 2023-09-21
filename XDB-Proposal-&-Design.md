@@ -250,7 +250,13 @@ In addition, because the persistence of a ProcessExecution is mapped to a table 
 
 The code to start a process will be like below
 ```python
-client.start_object_process("user-signup-process-userId123", UserSignupProcess, "userId123", input, ProcessStartOptions)
+client.start_object_process(
+    "user-signup-process-userId123", # processId
+    UserSignupProcess, # Process class 
+    "userId123", # objectId for primary key
+    input,  # input for stating state if applicable
+    ProcessStartOptions(...) # other options like IdReusePolicy, initial data attributes
+)
 
 ```
 
