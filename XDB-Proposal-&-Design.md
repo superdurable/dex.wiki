@@ -216,7 +216,7 @@ More details to help you understand:
 
 More details will be provided with example in the "Detailed Design" section.
 
-## Dependencies to choose
+## Dependencies to use
 The end of of this xdb project is to support all the major database products as long as it satisfy the requirements:
 * Has transaction or conditional write for writing multiple records in multiple tables atomically
 * Has change data capture(CDC) support 
