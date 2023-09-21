@@ -149,10 +149,14 @@ We will drop some functionalities from iWF for now
 * SignalChannel: this is a deprecated concept in iWF. Technically InternalChannel/InternalQueue will do the same thing 
 
 ### New functionalities to add 
-We will add something new in the future. But to keep this proposal simple, they are just briefly described:
+Something new will/may be added in the future. To keep this proposal simple, they are just briefly described:
+
 * SharedQueue: as opposed to InternalQueue, it's shared across multiple ProcessExecutions 
 * Read/write with transaction across multiple tables
-You can ignore them for now. More details will be provided in the FAQ section. 
+
+Please note that, you don't need to understand those new things for the design. They won't be implemented at the first phase of the project.
+
+Some more details will be provided in the FAQ section.
 
 # Tech Stack and high-level design
 This section will describe the high level design of this project. 
@@ -189,6 +193,10 @@ Assuming the process contains a starting AsyncState. So when the process is star
 
 The `waitUntil` API will be invoked if implemented to return some commands. After the commands are completed, then the `execute` API is invoked to return a decision. Based on the decision, xdb service will continue on -- e.g. execute next AsyncStates.
 
+## XDB architecture
+<img width="1049" alt="Screenshot 2023-09-21 at 11 31 36 AM" src="https://github.com/xdblab/xdb/assets/4523955/77d1e54c-26f4-476e-9724-f87298007fe3">
+
+## Dependencies to choose
 
 # More detailed design with example
 
