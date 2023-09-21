@@ -433,14 +433,14 @@ client.start_object_process("user-signup-process-"+user_id, UserSignupProcess, u
 
 With the above setup(user database, worker and external application code), here is how they will be executed internally in XDB service:
 
-#### client.start_object_process
+#### 1: client.start_object_process
 This request is sent to the API service of a XDB service. The API service will atomically(using database transaction):
 * Insert a new record into `xdb_sys_process_execution` if not exists 
 * Insert a new record into `xdb_sys_timer_task`
 * Because `UserSignupProcess` has a starting state, API service will also insert a new record to `xdb_sys_async_state_execution`
   * SubmitState doesn't implement `wait_until`, so the `wait_until_status` will be "skipped"
 
-### CDC->Pulsar->AsyncService 1
+#### 2: CDC->Pulsar->AsyncService 1
 The AsyncService will receive two events because of the above transaction in the user database:
 * A new timer
 * A new AsyncStateExecution 
@@ -454,7 +454,7 @@ For the new AsyncStateExecution, AsyncService will make a callback to worker app
 * update the status of the current AsyncStateExecution
 * write a new AsyncStateExecution for the next state `VerifyState` 
 
-### CDC->Pulsar->AsyncService 2
+#### 3: CDC->Pulsar->AsyncService 2
 The new AsyncStateExecution for `VerifyState` again will go through CDC->Pulsar and finally delivered to AsyncService as another event.
 
 This time, the state needs `wait_until` API. So AsyncService will call back to worker application `VerifyState.wait_until` to execute the API implementation. It will return:
