@@ -112,7 +112,7 @@ class UserSignupWorkflow(ObjectWorkflow):
     def get_persistence_schema(self) -> PersistenceSchema:
         return PersistenceSchema.create(
             table_name = "user",
-            primary_key = "id",
+            primary_key = "id", primary_key_type = String, 
             PersistenceField.data_attribute_def(col_name=data_attribute_form, Form),
             PersistenceField.data_attribute_def(col_name=data_attribute_status, str),
             PersistenceField.data_attribute_def(col_name=data_attribute_verified_source, str),
@@ -208,7 +208,7 @@ Then the record of the executing the AsyncState will be delivered to a MessageQu
 
 More details to help you understand:
 * The user database will have to "install" some xdb table schemas in order to run a xdb service. Like mentioned above, it will need tables for ProcessExecutions, AsyncStateExecutions as "xdb system tables".
-* The new xdb system tables will work together with user's other table for their business. XDB will access to both user custom tables for the Persistence API. 
+* The new xdb system tables will work together with user's other table for their business. XDB will access to both user custom tables for the Persistence API, and the xdb system tables for the rest.
   * For example, when AsyncService invoking an AsyncState's execute API, it need to provide the requested data attributes. AsyncService will then read from user custom tables. When execute API is returned with some decision to update the data attributes, and also moving to next AsyncStates, AsyncService will atomically update the values in user custom tables, and inserting a new record for a new AsyncStateExecution.
   * The new record of AsyncStateExecution will then be delivered to MessageQueue again 
 * The AsyncService will need to invoke worker application with backoff retry as defined in the StateOptions of the AsyncState
@@ -235,10 +235,66 @@ One reason of Apache Pulsar is that not only it provides all above required feat
 * [Pulsar Debezium source connector](https://pulsar.apache.org/docs/next/io-cdc-debezium/)
 
 # Detailed design
+This sections will provide a lot more details of how to implement the xdb service, with an example to walk through how each components work together. 
+
+Note these are just for design discussion purposes. Just like any system designs, there could be some modification/difference in the actual implementation.
+
+## Client APIs for external applications
+For iWF, a "workflowId" is needed when starting a workflow. And the same workflowId can be reused to start different WorkflowExecutions. It's called "[IdReusePolicy](https://github.com/indeedeng/iwf/wiki/WorkflowOptions#idreusepolicy-for-workflowid)". A "RunId" is returned from server to identify a WorkflowExecution. 
+
+This "workflowId" and IdReusePolicy is very powerful/useful. WorkflowId can be used directly to represent business identifier. For example, "user-signup-userId123" can be the workflowId for "userId123". When the workflow execution failed for any reasons, another workflow execution can be started to reuse the workflowId.
+
+Similarly in XDB, a "ProcessId" is needed to start a ProcessExecution. To reuse the same ProcessId, a ProcessExecutionId will be returned.
+
+In addition, because the persistence of a ProcessExecution is mapped to a table row, it needs additional info like tableName, primary_key_value. primary_key_value is needed so that xdb service can know which row of the table to load as the persistence.
+
+The code to start a process will be like below
+```python
+client.start_object_process("user-signup-process-userId123", UserSignupProcess, "userId123", input, ProcessStartOptions)
+
+```
+
+## xdb system tables
+As mentioned above, to extend the user database, some system tables are needed to implement the programming model.
+
+Below are the system tables that will be required:
+
+#### xdb_sys_process_execution 
+
+| Column | Type| Description                                                                                                                                       | 
+|:---------------|:----|:----| 
+|     id(PK)| string      | the process execution id  |
+|     process_id   | string| the process id  |
+|     is_current  |bool    | the process id   |
+| status| string| running/timeout/completed/failed|
+| start_time| datetime| the start time|
+| timeout_seconds| int| the timeout|
+| additional_info| blob| store additional info like tableName and primary_key value, use blob for extension|
+
+Secondary indexes:
+* (process_id, is_current)
+
+Because of "IdReusePolicy" of ProcessId, "is_current" is needed to know which is the latest/current execution for the same ProcessId.
+
+
+#### xdb_sys_async_state_execution 
+
+| Column | Type| Description                                                                                                                                       | 
+|:---------------|:----|:----| 
+|     process_execution_id(PK)| string      | the process execution id  |
+|     async_state_id(PK) | string      | the state id  |
+|     state_execution_number(PK)| int      | the number to indicate this is Xth execution of the async_state_id  |
+| status| string| running/completed/timeout/fail|
+| input| blob| input of the state execution|
+| skip_wait_until| bool| if waitUntil API is skipped|
+| last_invoked_time| datetime| last time that invoking the state APIs
+
+The primary key is composed by two columns: process_execution_id, async_state_id and state_execution_number. They together uniquely identify a state execution. 
 
 # Background 
-
+TODO 
 # FAQ
+TODO 
 #### What will be more "extension" in the future
 #### How to support multiple tables of a single process 
 #### How to support additional read using options
