@@ -12,7 +12,7 @@ This means nothing will be dropped from the database that it extended from -- al
 
 Internally, xdb utilize database CDC(change data capture) + message queue as implementation, which is a popular design pattern for async programming in the industry. Therefore, from another point of view, xdb creates an abstraction of this design pattern, so that users don't need to implement this pattern themselves(which requires to deal with a lot of low level details of a database). 
 
-## Start with the problem
+## Start from the problem
 As of today, there are many excellent database products -- from SQL to NoSQL, and to even "NewSQL". They all 
 provide "synchronous" APIs for applications. For example, a request is made from application to insert a record/row/document, then a database will process and respond back the result synchronously. 
 
@@ -152,7 +152,7 @@ Finally we discuss the actual dependencies that this project will start with.
 These are the component names that we will be using:
 
 * **xdb worker application**: the implementation of process using the xdb programming models, using xdb SDK
-* **external application**: the application that needs to start process, stop, waitForCompletion, getResults, invoking RPC etc
+* **external application**: the application that needs to interact with the process: process, stop, waitForCompletion, getResults, invoking RPC etc
 * **xdb service**: the service of xdb as an extension of the user database
 * **xdb api service**: part of an xdb service: the API service handles synchronous request from external applications
 * **xdb async service**: the of an xdb service: the Async service implements the async implementation like invoking AsyncStatewith backoff retry,  durable timers, etc
@@ -165,6 +165,17 @@ These are the component names that we will be using:
 ## Users point of view
 As you may have realized, xdb is essentially a "rewrite" of iWF server, while keep the SDKs and protocol between server and SDKs ("xdb-apis" repo is a folk of "iwf-idl" repo. Same for SDKs). 
 
+<img width="668" alt="Screenshot 2023-09-21 at 11 31 29 AM" src="https://github.com/xdblab/xdb/assets/4523955/af51ec8b-cf56-47ca-b70f-ee8ac2ea0c94">
+
+From user's point of view, they will implement the async process as a worker application which exposed a REST API. XDB service will invoke those APIs. XDB service also expose REST APIs to start/stop/etc processes, which is invoked from external applications that need to interact with the process. 
+
+Below is the sequence diagram:
+
+![Screenshot 2023-09-21 at 11 55 58 AM](https://github.com/xdblab/xdb/assets/4523955/af65dcba-a4ad-4247-a607-dc03d21af9f0)
+
+Assuming the process contains a starting AsyncState. So when the process is started, the AsyncState will be executed from xdb service.
+
+The `waitUntil` API will be invoked if implemented to return some commands. After the commands are completed, then the `execute` API is invoked to return a decision. Based on the decision, xdb service will continue on -- e.g. execute next AsyncStates.
 
 
 # More detailed design with example
