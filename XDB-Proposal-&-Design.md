@@ -217,6 +217,22 @@ More details to help you understand:
 More details will be provided with example in the "Detailed Design" section.
 
 ## Dependencies to choose
+The end of of this xdb project is to support all the major database products as long as it satisfy the requirements:
+* Has transaction or conditional write for writing multiple records in multiple tables atomically
+* Has change data capture(CDC) support 
+
+As the initial phase of the project, MySQL and Postgres will be implemented first with making sure any other databases can be supported easily .
+
+Apache Pulsar will be chosen as the MessageQueue for the initial phase of the project. Technically, some other message queues can be used as long as it satisfy the requirements:
+* Has backoff retry & DLQ on consuming
+* Has consumer group for using different cursors on consuming by different consumers 
+* Has delayed message deliver for building durable timers
+
+For example, SQS + SNS could work as well. Where the visibility timeout can be used for backoff retry + durable timers(need to workaround the 12 hours limit), and SNS can be used for implementing different consumer groups.
+
+One reason of Apache Pulsar is that not only it provides all above required features, but also it has abstraction of CDC out of the box, called "Pulsar IO". 
+* [Pulsar IO connector](https://pulsar.apache.org/docs/next/io-cdc/)
+* [Pulsar Debezium source connector](https://pulsar.apache.org/docs/next/io-cdc-debezium/)
 
 # Detailed design
 
