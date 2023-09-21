@@ -56,6 +56,10 @@ class SubmitState(WorkflowState[Form]):
         return StateDecision.single_next_state(VerifyState)
 
 class VerifyState(WorkflowState[None]):
+    def wait_until(self, ctx: WorkflowContext, input: T, persistence: Persistence, communication: Communication,
+...
+
+    def execute(self, ctx: WorkflowContext, input: T, command_results: CommandResults, persistence: Persistence,
 ...
 
 class UserSignupWorkflow(ObjectWorkflow):
@@ -96,18 +100,29 @@ class UserSignupWorkflow(ObjectWorkflow):
     def get_persistence_schema(self) -> PersistenceSchema:
         return PersistenceSchema.create(
             table_name = "user",
-            PersistenceField.data_attribute_def(data_attribute_form, Form),
-            PersistenceField.data_attribute_def(data_attribute_status, str),
-            PersistenceField.data_attribute_def(data_attribute_verified_source, str),
+            primary_key = "id",
+            PersistenceField.data_attribute_def(col_name=data_attribute_form, Form),
+            PersistenceField.data_attribute_def(col_name=data_attribute_status, str),
+            PersistenceField.data_attribute_def(col_name=data_attribute_verified_source, str),
         )
+...
 ```
-With xdb, users will not need to depend/learn many technologies -- the development/maintenance/operation will be significantly simplified. 
+
+This means that that the same workflow code will be operating directly on the database:
+* Each workflow execution will be mapped to a row of table "user" 
+* To map to a specific row, the workflowId is the "primary_key" of the table "id"
+* Attributes "data_attribute_form", "data_attribute_status" and "data_attribute_verified_source" are mapped to the columns of the table
+
+And the rest of the code is exactly the same:
+* Any `persistence.get_data_attribute(...)` is reading from the table row
+* Any `persistence.set_data_attribute(...)` is writing into the table row
+* The persistence read/write in a WorkflowState/RPC can be atomic if using [locking for persistence policy](https://github.com/indeedeng/iwf/wiki/Persistence#persistence-loading-policy)
 
 ## Some difference from iWF
 
 * Workflow --> Process
 * WorkflowState --> AsyncState
-* ObjectWorkflow --> ObjectProcess (the interface/base class of iWF/xdb SDKs)
+* ObjectWorkflow --> ObjectProcess (the interface/baseClass in iWF/xdb SDKs)
 
 # Tech Stack and high-level design
 
@@ -117,3 +132,6 @@ With xdb, users will not need to depend/learn many technologies -- the developme
 
 # FAQ
 ## What will be more "extension" in the future
+## Support multiple tables of a single process 
+## Support additional read using options
+## Support additional write using API
