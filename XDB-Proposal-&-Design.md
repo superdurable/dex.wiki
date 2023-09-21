@@ -271,7 +271,7 @@ Below are the system tables that will be required:
 |:---------------|:----|:----| 
 |     id(PK)| string      | the process execution id  |
 |     process_id   | string| the process id  |
-|     is_current  |bool    | the process id   |
+|     is_current  |bool    |  whether or not it's the current/latest execution for the process_id   |
 | status| string| running/timeout/completed/failed|
 | start_time| datetime| the start time|
 | timeout_seconds| int| the timeout|
