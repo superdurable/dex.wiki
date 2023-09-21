@@ -526,7 +526,7 @@ This RPC response will be processed by API service, atomically:
   * if yes, then add the message to the "wait_until_command_results", mark the wait_until_status to completed and execute_status to running
 
 
-#### 7: CDC->Pulsar->AsyncService 7
+#### 10: CDC->Pulsar->AsyncService 7
 On receiving event that an AsyncStateExecution is "running", AsyncService will then invoke the `VerifyState.execute` API with the commandResults. 
 
 This timer, the commandResults contain information that the InternalQueueCommand has completed. So it will send an "welcome email" to signup user, and return a StateDecision to complete the process. 
