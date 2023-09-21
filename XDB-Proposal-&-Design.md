@@ -119,12 +119,53 @@ And the rest of the code is exactly the same:
 * The persistence read/write in a WorkflowState/RPC can be atomic if using [locking for persistence policy](https://github.com/indeedeng/iwf/wiki/Persistence#persistence-loading-policy)
 
 ## Some difference from iWF
+Though the xdb concepts and SDKs will be mostly the same, they will still have some difference for various reasons.
+
+### Concepts
+We will change some concepts based on the feedback/learning of people using iWF, and 
+based on the fact that xdb will be operating directly on database table which usually represent business "objects". 
 
 * Workflow --> Process
 * WorkflowState --> AsyncState
+* WorkflowExecution --> ProcessExecution
 * ObjectWorkflow --> ObjectProcess (the interface/baseClass in iWF/xdb SDKs)
+* InternalChannel --> InternalQueue
+
+### Functionalities to drop
+We will drop some functionalities from iWF for now
+* Search Attribute: since a table row is mapped directly to a ProcessExecution, users will just use regular database indexes for searching for them. There is no strong need to have search attributes. Though it may come back in the future -- when we need to provide searching based on search engines like ElasticSearch 
+* SignalChannel: this is a deprecated concept in iWF. Technically InternalChannel/InternalQueue will do the same thing 
+
+### New functionalities to add 
+We will add something new in the future. But to keep this proposal simple, they are just briefly described:
+* SharedQueue: as opposed to InternalQueue, it's shared across multiple ProcessExecutions 
+* Read/write with transaction across multiple tables
+You can ignore them for now. More details will be provided in the FAQ section. 
 
 # Tech Stack and high-level design
+This section will describe the high level design of this project. 
+It will start from xdb users' point of view -- what is the interaction between xdb applications and xdb service.
+And then go to the architecture of xdb service -- how xdb service interact with its dependencies.
+
+Finally we discuss the actual dependencies that this project will start with.
+
+These are the component names that we will be using:
+
+* **xdb worker application**: the implementation of process using the xdb programming models, using xdb SDK
+* **external application**: the application that needs to start process, stop, waitForCompletion, getResults, invoking RPC etc
+* **xdb service**: the service of xdb as an extension of the user database
+* **xdb api service**: part of an xdb service: the API service handles synchronous request from external applications
+* **xdb async service**: the of an xdb service: the Async service implements the async implementation like invoking AsyncStatewith backoff retry,  durable timers, etc
+* **user database**: the user database that xdb will be depending and extending from
+* **CDC**: dependency of xdb service. Change data capture of the user database
+* **Message Queue**: dependency of xdb service. the message queue that xdb will be used for consuming CDC streams, and implementing backoff retry and durable timers
+
+
+
+## Users point of view
+As you may have realized, xdb is essentially a "rewrite" of iWF server, while keep the SDKs and protocol between server and SDKs ("xdb-apis" repo is a folk of "iwf-idl" repo. Same for SDKs). 
+
+
 
 # More detailed design with example
 
@@ -135,3 +176,4 @@ And the rest of the code is exactly the same:
 ## Support multiple tables of a single process 
 ## Support additional read using options
 ## Support additional write using API
+## Support shared queue
