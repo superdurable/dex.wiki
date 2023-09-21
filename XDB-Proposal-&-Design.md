@@ -239,8 +239,8 @@ One reason of Apache Pulsar is that not only it provides all above required feat
 # Background 
 
 # FAQ
-## What will be more "extension" in the future
-## Support multiple tables of a single process 
-## Support additional read using options
-## Support additional write using API
-## Support shared queue
+#### What will be more "extension" in the future
+#### How to support multiple tables of a single process 
+#### How to support additional read using options
+#### How to support additional write using API
+#### How to support shared queue
