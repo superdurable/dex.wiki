@@ -6,7 +6,7 @@ design of how all the components work together. Finally it comes with a backgrou
 # Goal
 
 ## What is XDB
-XDB is not a new database. It's "eXtending a database with a new async programming model".
+XDB is not a new database. It's "eXtending a database with an async programming model".
 
 This means nothing will be dropped from the database that it extended from -- all the existing functionalities of a database will be kept. With this extension, a database will provide both synchronous and asynchronous programming experience. 
 
