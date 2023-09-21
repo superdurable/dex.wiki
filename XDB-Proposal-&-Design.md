@@ -44,6 +44,7 @@ What if a database can provide async programming model out of the box?
 
 The iWF programming model is a perfect fit for this idea. It could work seamlessly with any database.
 
+### What is iWF programming model
 In iWF framework, users will define a "persistence schema" for storing custom data as "data attributes". Then other two basic components of an iWF workflow: "WorkflowState" and "RPC", user will write code to read and write the data. In the python SDK [example](https://github.com/indeedeng/iwf-python-samples/tree/main)(because python is shorter. Java and Golang SDKs are also available in iWF):
 ```python
 class SubmitState(WorkflowState[Form]):
@@ -89,9 +90,20 @@ class UserSignupWorkflow(ObjectWorkflow):
         return "done"
 ```
 
-You can read more details in the [iWF wiki](https://github.com/indeedeng/iwf/wiki/Basic-concepts-overview).
+You can read more details in the [iWF wiki](https://github.com/indeedeng/iwf/wiki/Basic-concepts-overview). The iWF programming model is really simple to understand, here is a brief summary:
+* WorkflowState is the basic unit of async programming. It contains two methods to implement by user code: "waitUntil" and "execute". 
+  * "waitUntil" is invoked by server firstly if implemented, to return some commands for server to wait for. Once commands are completed, 
+  * "execute" is invoked to return a StateDecision.
+  * The commands can be TimerCommand (as durable timer), or ChannelCommand(wait for some data), or a combination of them.
+  * StateDecision will be going to next states, completing/failing workflow, etc. 
+* RPC is for external application to interact with the workflow after it started. Also implement by user code, and invoked by server.
+* Persistence is the data that can be accessed in the above WorkflowState/RPC programming. 
 
-It would be much nicer if the persistence schema of the above workflow can be mapped directly to a database schema like this:
+
+### Seamless working with the database
+Since iWF programming model provide "Persistence", it would be much nicer if the persistence schema of the above workflow can be mapped directly to a database scheme, rather than having it as a separate storage outside of database.
+
+User will define the PersistenceSchema like this with additional information to associate with their database:
 ```python
 class UserSignupWorkflow(ObjectWorkflow):
     def get_workflow_states(self) -> StateSchema:
