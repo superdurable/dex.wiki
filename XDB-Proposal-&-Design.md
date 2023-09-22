@@ -103,6 +103,7 @@ You can read more details in the [iWF wiki](https://github.com/indeedeng/iwf/wik
 * RPC is for external application to interact with the workflow after it started. Also implemented by user code, and invoked by server.
 * Persistence is the data that can be accessed in the above WorkflowState/RPC programming. 
 
+IWF is production proved that is powerful to build complicated use cases, easy to learn and use. 
 
 ### Seamless working with the database
 Since iWF programming model provides "Persistence", it would be much nicer if the persistence schema of the above workflow can be mapped directly to a database scheme, rather than having it as a separate storage outside of database.
@@ -128,7 +129,7 @@ See "table_name", "primry_key" and "col_name".
 
 These mean that that the same workflow code will be operating **directly** on the database:
 * Each workflow execution will be mapped to a row of table "user" 
-* To map to a specific row, the workflowId is the "primary_key" of the table "id"
+* To map to a specific row,  the "primary_key" of the table "id" is needed
 * Attributes "data_attribute_form", "data_attribute_status" and "data_attribute_verified_source" are mapped to the columns of the table
 
 And the rest of the code is mostly the same:
@@ -139,7 +140,7 @@ And the rest of the code is mostly the same:
 ## Some difference from iWF
 Though the xdb concepts and SDKs will be mostly the same, they will still have some difference for various reasons.
 
-### Concepts
+### Concepts Naming 
 We will change some concepts based on the feedback/learning of people using iWF, and 
 based on the fact that xdb will be operating directly on database table which usually represent business "objects". 
 
@@ -553,4 +554,5 @@ TODO
 #### How to support multiple tables of a single process 
 #### How to support additional read using options
 #### How to support additional write using API
+#### How to use database's existing features
 #### How to support shared queue
