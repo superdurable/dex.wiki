@@ -211,14 +211,14 @@ The API service is responsible for the synchronous API requests like start/stop 
 
 The API service depends on the database. For example, when starting a process, it will write some records in the database, to record that a process is started with an AsyncState to execute. 
 
-Then the record of the executing the AsyncState will be delivered to a MessageQueue via CDC. AsyncService will then invoke the worker application's REST APIs(exposed via xdb SDK)
+Then the record of the executing the AsyncState will be delivered to a MessageQueue via CDC. AsyncService will then invoke the worker's REST APIs(exposed via xdb SDK)
 
 More details to help you understand:
 * The database will have to "install" some xdb table schemas in order to run a xdb service. Like mentioned above, it will need tables for ProcessExecutions, AsyncStateExecutions as "xdb system tables".
 * The new xdb system tables will work together with user's other table for their business. XDB will access to both user custom tables for the Persistence API, and the xdb system tables for the rest.
   * For example, when AsyncService invoking an AsyncState's execute API, it need to provide the requested data attributes. AsyncService will then read from user custom tables. When execute API is returned with some decision to update the data attributes, and also moving to next AsyncStates, AsyncService will atomically update the values in user custom tables, and inserting a new record for a new AsyncStateExecution.
   * The new record of AsyncStateExecution will then be delivered to MessageQueue again 
-* The AsyncService will need to invoke worker application with backoff retry as defined in the StateOptions of the AsyncState
+* The AsyncService will need to invoke worker with backoff retry as defined in the StateOptions of the AsyncState
 * The AsyncService will need to process the timer command as a durable timer service. There will be a "TimerTask" xdb system tables that deliver the timer task to AsyncService to process. 
 
 More details will be provided with example in the "Detailed Design" section.
@@ -310,7 +310,7 @@ The primary key is composed by three columns: process_execution_id, async_state_
 
 This is a critical table that CDC/MessageQueue/AsyncService will be using. 
 
-When a new record is inserted, CDC/MessageQueue will deliver it to AsyncService, which will then start invoking the State APIs for user worker applications. 
+When a new record is inserted, CDC/MessageQueue will deliver it to AsyncService, which will then start invoking the State APIs of worker. 
 
 #### xdb_sys_timer_tasks
 | Column | Type| Description                                                                                                                                       | 
@@ -365,7 +365,7 @@ For this use case, user just need a "user_sign_up" table:
 
 ### Application Code
 
-The worker application code is mostly the same as iWF, with slightly different at the PersistenceSchema, like we have mentioned above:
+The worker code is mostly the same as iWF's example, with slightly different at the PersistenceSchema, like we have mentioned above:
 ```python
 class SubmitState(AsyncState[None]):
     def execute(self, ctx: WorkflowContext, input: Form, command_results: CommandResults, communication: Communication,
@@ -462,7 +462,7 @@ The AsyncService will receive two events because of the above transaction in the
 For the new timer, AsyncService will produce a new "delayed message" back to Plusar to wait for the timer to fire. 
 When the timer fires, AsyncService will process the timer. Here omits this timeout scenario, to focus on the normal case. It should be straightforward to implement the timeout in API service. 
 
-For the new AsyncStateExecution, AsyncService will make a callback to worker application to execute the `SubmitState.execute` API implementation. The worker implementation will then send an email to user. The callback is controlled with backoff retry which can be easily done with Pulsar. 
+For the new AsyncStateExecution, AsyncService will make a callback to worker to execute the `SubmitState.execute` API implementation. The worker implementation will then send an email to user. The callback is controlled with backoff retry which can be easily done with Pulsar. 
 
 Note that before AsyncService invoke the State APIs, it will load the data from user tables according to the PersistenceLoadingPolicy. 
 
@@ -473,7 +473,7 @@ Note that before AsyncService invoke the State APIs, it will load the data from 
 #### 3: CDC->Pulsar->AsyncService 2
 The new AsyncStateExecution for `VerifyState` again will go through CDC->Pulsar and finally delivered to AsyncService as another event.
 
-This time, the state needs `wait_until` API. So AsyncService will call back to worker application `VerifyState.wait_until` to execute the API implementation. It will return:
+This time, the state needs `wait_until` API. So AsyncService will call back to worker `VerifyState.wait_until` to execute the API implementation. It will return:
 ```
 CommandRequest.for_any_command_completed(
             TimerCommand.timer_command_by_duration(
@@ -512,7 +512,7 @@ Therefore, it will:
 #### 7: CDC->Pulsar->AsyncService 4
 On receiving event that an AsyncStateExecution is "running", AsyncService will then invoke the `VerifyState.execute` API with the commandResults. The commandResults contain information that the timer has fired, but no message received for the InternalQueue.
 
-Therefore, worker application will go to the branch to send a "Reminder Email" to user, and then return a StateDecision to go back to the VerifyState again.
+Therefore, worker will go to the branch to send a "Reminder Email" to user, and then return a StateDecision to go back to the VerifyState again.
 
 On receiving the StateDecision, AsyncService will mark the current StateExecution as completed, and insert a new record for AsyncStateExecution.
 
@@ -527,7 +527,7 @@ client.invoke_rpc(username, UserSignupWorkflow.verify, source)
 ```
 
 #### 9: API service handles RPC request
-When the API service handles this request, it will invoke the RPC API implementation in worker application. 
+When the API service handles this request, it will invoke the RPC API implementation in worker. 
 
 Similar to AsyncService invoke the State APIs,  before invoking RPC, API service will load the data from user tables according to the PersistenceLoadingPolicy. 
 
