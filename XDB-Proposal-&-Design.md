@@ -291,10 +291,8 @@ Below are the system tables that will be required to install into the database:
 | status| string| running/timeout/completed/failed|
 | start_time| datetime| the start time|
 | timeout_seconds| int| the timeout|
+| history_event_id_sequence| int| the sequence number to generate history_event_id for history_event table|
 | info| blob| store additional static info like processType, workerUrl, tableName and primary_key value, use blob for extension|
-
-Secondary indexes:
-* (process_id, is_current)
 
 Because of "IdReusePolicy" of ProcessId, "is_current" is needed to know which is the latest/current execution for the same ProcessId.
 
@@ -337,6 +335,8 @@ The "wait_until_commands" in "xdb_sys_async_state_execution" will be referring t
 
 Similarly, to implement the process timeout for the whole process execution, API service will also insert a new timer record when inserting a "xdb_sys_process_execution". 
 
+Note that technically this table is not necessary to implement timers. As CDC can captures changes from `xdb_sys_process_execution` or `xdb_sys_async_state_execution` directly to start a timer. This is "duplicate" to make the implementation cleaner and easier. 
+
 #### xdb_sys_internal_queue
 | Column | Type| Description                                                                                                                                       | 
 |:---------------|:----|:----| 
@@ -351,6 +351,36 @@ Secondary unique index:
 
 This table represents the InternalQueue, which stores the messages for the queue.
 API service will write messages into this table, and also checking if the process_execution has met the required InternalQueueCommands.
+
+### Other xdb system tables
+Above are the critical system tables that you need to understand as design proposal. 
+There are more tables that are necessary for implementation, but you don't have to fully understand if you don't contribute to XDB directly. 
+
+#### xdb_sys_process_current_execution 
+
+| Column | Type| Description                                                                                                                                       | 
+|:---------------|:----|:----| 
+|     process_id(PK)  | string| the process id  |
+|     current_execution_id  |string    |  the current/latest execution for the process_id   |
+
+Technically this is not necessary, but it's important for implement the xdb using database transaction efficiently. 
+
+Because there could be multiple requests starting processExecutions using the same processId in parallel
+xdb service has to use database transaction to ensure only one execution is started, based on "IdReusePolicy".
+This table will let the transaction easily implement the atomic operation. Without this, the locking on `xdb_sys_process_execution` 
+could be in-efficient and hard to implement properly . 
+
+#### xdb_sys_history
+| Column | Type| Description                                                                                                                                       | 
+|:---------------|:----|:----| 
+|     process_execution_id(PK)| string      | the process execution id  |
+|     event_id(PK)| int      | event sequence id  |
+|     event_time| datetime      | the event time  |
+|     event_type| string      | the event type  |
+|     event_details| blob      | the event details  |
+
+This table is non-critical for the implementation. It's just for recording history for debugging purpose. 
+Every action on the processExecution will record an event here (configurable for each execution for how verbose the history will be)
 
 ## How XDB works with example and details
 
