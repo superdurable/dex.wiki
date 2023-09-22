@@ -100,7 +100,7 @@ You can read more details in the [iWF wiki](https://github.com/indeedeng/iwf/wik
   * "execute" is invoked to return a StateDecision.
   * The commands can be TimerCommand (as durable timer), or ChannelCommand(wait for some data), or a combination of them.
   * StateDecision will be going to next states, completing/failing workflow, etc. 
-* RPC is for external application to interact with the workflow after it started. Also implemented by user code, and invoked by server.
+* RPC is for client to interact with the workflow after it started. Also implemented by user code, and invoked by server.
 * Persistence is the data that can be accessed in the above WorkflowState/RPC programming. 
 
 IWF is production proved that is powerful to build complicated use cases, easy to learn and use. 
@@ -174,23 +174,23 @@ Finally we discuss the actual dependencies that this project will start with -- 
 
 These are the component names that we will be using:
 
-* **xdb worker application**: the implementation of process using the xdb programming models, using xdb SDK
-* **external application**: the application that needs to interact with the process: process, stop, waitForCompletion, getResults, invoking RPC etc
+* **worker**: the implementation of process using the xdb programming models, using xdb SDK. It exposes REST APIs to be called by xdb service, which works as "worker" of the process. 
+* **client**: the application that needs to interact with the process: process, stop, waitForCompletion, getResults, invoking RPC etc
 * **xdb service**: the service of xdb as an extension of the user database
-* **xdb api service**: part of an xdb service: the API service handles synchronous request from external applications
+* **xdb api service**: part of an xdb service: the API service handles synchronous request from clients
 * **xdb async service**: another part of an xdb service: the Async service implements the async implementation like invoking AsyncStatewith backoff retry,  durable timers, etc
-* **user database**: the user database that xdb will be depending and extending from
-* **CDC**: dependency of xdb service. Change data capture of the user database
+* **database**: the user database that xdb will be depending and extending from
+* **CDC**: dependency of xdb service. Change data capture of the database
 * **Message Queue**: dependency of xdb service. the message queue that xdb will be used for consuming CDC streams, and implementing backoff retry and durable timers
 
 
 
-## Users point of view
-As you may have realized, xdb is essentially a "rewrite" of iWF server, while keep the SDKs and protocol between server and SDKs ("xdb-apis" repo is a folk of "iwf-idl" repo. Same for SDKs). 
+## XDB users point of view
+
 
 <img width="668" alt="Screenshot 2023-09-21 at 11 31 29 AM" src="https://github.com/xdblab/xdb/assets/4523955/af51ec8b-cf56-47ca-b70f-ee8ac2ea0c94">
 
-From user's point of view, they will implement the async process as a worker application which exposed a REST API. XDB service will invoke those APIs. XDB service also expose REST APIs to start/stop/etc processes, which is invoked from external applications that need to interact with the process. 
+From users' point of view, they will implement the async process as a worker which exposed a REST API. XDB service will invoke those APIs. XDB service also expose REST APIs to start/stop/etc processes, which is invoked from client that need to interact with the process. 
 
 Below is the sequence diagram:
 
@@ -200,19 +200,21 @@ Assuming the process contains a starting AsyncState. So when the process is star
 
 The `waitUntil` API will be invoked if implemented to return some commands. After the commands are completed, then the `execute` API is invoked to return a decision. Based on the decision, xdb service will continue on -- e.g. execute next AsyncStates.
 
+Note that XDB service is essentially a "rewrite" of iWF server, while keep the SDKs and protocol between server and SDKs ("xdb-apis" repo is a folk of "iwf-idl" repo. Same for SDKs). 
+
 ## XDB architecture
 <img width="1049" alt="Screenshot 2023-09-21 at 11 31 36 AM" src="https://github.com/xdblab/xdb/assets/4523955/77d1e54c-26f4-476e-9724-f87298007fe3">
 
 There two main parts of xdb service: API service and Async service. 
 
-The API service is responsible for the synchronous API requests like start/stop a process, from external applications that need to interact with the process. 
+The API service is responsible for the synchronous API requests like start/stop a process, from clients that need to interact with the process. 
 
-The API service depends on the user database. For example, when starting a process, it will write some records in the user database, to record that a process is started with an AsyncState to execute. 
+The API service depends on the database. For example, when starting a process, it will write some records in the database, to record that a process is started with an AsyncState to execute. 
 
 Then the record of the executing the AsyncState will be delivered to a MessageQueue via CDC. AsyncService will then invoke the worker application's REST APIs(exposed via xdb SDK)
 
 More details to help you understand:
-* The user database will have to "install" some xdb table schemas in order to run a xdb service. Like mentioned above, it will need tables for ProcessExecutions, AsyncStateExecutions as "xdb system tables".
+* The database will have to "install" some xdb table schemas in order to run a xdb service. Like mentioned above, it will need tables for ProcessExecutions, AsyncStateExecutions as "xdb system tables".
 * The new xdb system tables will work together with user's other table for their business. XDB will access to both user custom tables for the Persistence API, and the xdb system tables for the rest.
   * For example, when AsyncService invoking an AsyncState's execute API, it need to provide the requested data attributes. AsyncService will then read from user custom tables. When execute API is returned with some decision to update the data attributes, and also moving to next AsyncStates, AsyncService will atomically update the values in user custom tables, and inserting a new record for a new AsyncStateExecution.
   * The new record of AsyncStateExecution will then be delivered to MessageQueue again 
@@ -244,7 +246,7 @@ This sections will provide a lot more details of how to implement the xdb servic
 
 Note these are just for design discussion purposes. Just like any system designs, there could be some modification/difference in the actual implementation.
 
-## Client APIs for external applications
+## Client APIs for clients
 For iWF, a "workflowId" is needed when starting a workflow. And the same workflowId can be reused to start different WorkflowExecutions. It's called "[IdReusePolicy](https://github.com/indeedeng/iwf/wiki/WorkflowOptions#idreusepolicy-for-workflowid)". A "RunId" is returned from server to identify a WorkflowExecution. 
 
 This "workflowId" and IdReusePolicy is very powerful/useful. WorkflowId can be used directly to represent business identifier. For example, "user-signup-userId123" can be the workflowId for "userId123". When the workflow execution failed for any reasons, another workflow execution can be started to reuse the workflowId.
@@ -266,7 +268,7 @@ client.start_object_process(
 ```
 
 ## xdb system tables
-As mentioned above, to extend the user database, some system tables are needed to implement the programming model.
+As mentioned above, to extend the database, some system tables are needed to implement the programming model.
 
 Below are the system tables that will be required:
 
@@ -332,7 +334,7 @@ Similarly, to implement the process timeout for the whole process execution, API
 |     process_execution_id(PK)| string      | the process execution id  |
 |     queue_name(PK)| string| the name of the queue|
 |     sequence_id(PK)| int| the auto increment id for FIFO sequence of the queue|
-|     message_id| string| an id for deduping messages received from external applications|
+|     message_id| string| an id for deduping messages received from clients|
 |     message| blob| the value of the message|
 
 Secondary unique index:
@@ -343,7 +345,7 @@ API service will write messages into this table, and also checking if the proces
 
 ## How XDB works with example and details
 
-Here uses this ["User Signup Workflow"](https://github.com/indeedeng/iwf-python-samples#user-sign-up-workflow) as an example, show the worker and external application code, and how they execute through the XDB service, with details of how the above xdb system tables work together.
+Here uses this ["User Signup Workflow"](https://github.com/indeedeng/iwf-python-samples#user-sign-up-workflow) as an example, show the worker and client code, and how they execute through the XDB service, with details of how the above xdb system tables work together.
 
 ### Business Requirements
 The requirements are copied from the iWF samples ["User Signup Workflow"](https://github.com/indeedeng/iwf-python-samples#user-sign-up-workflow) :
@@ -443,7 +445,7 @@ client.start_object_process("user-signup-process-"+user_id, UserSignupProcess, u
 ```
 ### Execution Model
 
-With the above setup(user database, worker and external application code), here is how they will be executed internally in XDB service:
+With the above setup(database, worker and client code), here is how they will be executed internally in XDB service:
 
 #### 1: client.start_object_process
 This request is sent to the API service of a XDB service. The API service will atomically(using database transaction):
@@ -519,7 +521,7 @@ On receiving the StateDecision, AsyncService will mark the current StateExecutio
 **Then, the same thing will happen again like in "CDC->Pulsar->AsyncService 2" and "CDC->Pulsar->AsyncService 3" to execute the new AsyncStateExecution's `wait_until` and start at timer.** 
 
 #### 8: Invoke verify RPC within 24 hours
-This time, the signup user clicks a link in the email, which will invoke an RPC as external application:
+This time, the signup user clicks a link in the email, which will invoke an RPC from client:
 ```python
 client.invoke_rpc(username, UserSignupWorkflow.verify, source)
 ```
