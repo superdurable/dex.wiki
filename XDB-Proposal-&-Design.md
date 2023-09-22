@@ -355,7 +355,7 @@ The requirements are copied from the iWF samples ["User Signup Workflow"](https:
 * If not clicking, a reminder will be sent every X hours
 
 ### User database schema
-For this use case, user just need a "user_sign_up" table:
+For this use case, user just need a "user" table:
 | Column | Type| Description                                                                                                                                       | 
 |:---------------|:----|:----| 
 |     user_id(PK)| string      | the user id  |
@@ -406,7 +406,7 @@ class UserSignupProcess(ObjectProcess):
 
     def get_persistence_schema(self) -> PersistenceSchema:
         return PersistenceSchema.create(
-            table_name = "user_sign_up"
+            table_name = "user"
             primary_key = "user_id", primary_key_type = "string",
             PersistenceField.data_attribute_def(col_name = "form", Form),
             PersistenceField.data_attribute_def(col_name = "status", str),
@@ -537,7 +537,7 @@ The `UserSignupProcess.verify` will be invoked and return a response:
 " publish a message to the InternalQueue "verify". 
 
 This RPC response will be processed by API service, atomically:
-* update the "user_sign_up" table columns "status" and "source"
+* update the "user" table columns "status" and "source"
 * check if the new message to be added to InternalQueue "verify" can be enough to complete a stateExecution
   * if not, then just add it to the queue
   * if yes, then add the message to the "wait_until_command_results", mark the wait_until_status to completed and execute_status to running
