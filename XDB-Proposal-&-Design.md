@@ -276,9 +276,9 @@ client.start_object_process(
 ```
 
 ## xdb system tables
-As mentioned above, to extend the database, some system tables are needed to implement the programming model.
+As mentioned above, to extend the database, some system tables are needed by xdb service.
 
-Below are the system tables that will be required:
+Below are the system tables that will be required to install into the database:
 
 #### xdb_sys_process_execution 
 
