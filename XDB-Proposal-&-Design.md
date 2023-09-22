@@ -185,16 +185,20 @@ These are the component names that we will be using:
 
 
 
-## XDB users point of view
+## XDB service as a black box
 
 
-<img width="668" alt="Screenshot 2023-09-21 at 11 31 29 AM" src="https://github.com/xdblab/xdb/assets/4523955/af51ec8b-cf56-47ca-b70f-ee8ac2ea0c94">
+<img width="598" alt="Screenshot 2023-09-21 at 8 36 43 PM" src="https://github.com/xdblab/xdb/assets/4523955/7e8e302d-cb66-4588-8bb8-0d807b7b9776">
 
-From users' point of view, they will implement the async process as a worker which exposed a REST API. XDB service will invoke those APIs. XDB service also expose REST APIs to start/stop/etc processes, which is invoked from client that need to interact with the process. 
+
+From xdb's end users' point of view, xdb service 's just a black box. 
+
+To implement an xdb application, they will implement the async process as a worker which exposed a REST API. XDB service will invoke those APIs. XDB service also expose REST APIs to start/stop/etc processes, which is invoked from client that need to interact with the process. 
 
 Below is the sequence diagram:
 
-![Screenshot 2023-09-21 at 11 55 58 AM](https://github.com/xdblab/xdb/assets/4523955/af65dcba-a4ad-4247-a607-dc03d21af9f0)
+<img width="825" alt="Screenshot 2023-09-21 at 8 35 58 PM" src="https://github.com/xdblab/xdb/assets/4523955/1de56ffd-39f6-480a-ac22-4da6194eab22">
+
 
 Assuming the process contains a starting AsyncState. So when the process is started, the AsyncState will be executed from xdb service.
 
@@ -202,8 +206,12 @@ The `waitUntil` API will be invoked if implemented to return some commands. Afte
 
 Note that XDB service is essentially a "rewrite" of iWF server, while keep the SDKs and protocol between server and SDKs ("xdb-apis" repo is a folk of "iwf-idl" repo. Same for SDKs). 
 
-## XDB architecture
-<img width="1049" alt="Screenshot 2023-09-21 at 11 31 36 AM" src="https://github.com/xdblab/xdb/assets/4523955/77d1e54c-26f4-476e-9724-f87298007fe3">
+## XDB service architecture
+
+Now dive into the implementation of XDB service:
+
+<img width="916" alt="Screenshot 2023-09-21 at 8 36 51 PM" src="https://github.com/xdblab/xdb/assets/4523955/23fa8384-0ff5-4259-80ab-a71c1d98cb60">
+
 
 There two main parts of xdb service: API service and Async service. 
 
