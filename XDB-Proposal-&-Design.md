@@ -320,7 +320,7 @@ When a new record is inserted, CDC/MessageQueue will deliver it to AsyncService,
 
 This is a critical table that CDC/MessageQueue/AsyncService will be using. 
 
-When a new record is inserted, CDC/MessageQueue will deliver it to AsyncService, which will start a "delayed message" for durable timer. When the timer fire, the AsyncService will invoke the API service for processing the timer firing event. 
+When a new record is inserted, CDC/MessageQueue will deliver it to AsyncService, which will start a "delayed message" for durable timer. When the timer fire, the AsyncService will process the timer. 
 
 The "wait_until_commands" in "xdb_sys_async_state_execution" will be referring to this table if there is a "TimerCommand". This means that when "waitUntil" API returns a timerCommand, API service will update the "xdb_sys_async_state_execution" and also inserting a new record for this xdb_sys_timer_tasks.
 
@@ -458,7 +458,7 @@ The AsyncService will receive two events because of the above transaction in the
 * A new AsyncStateExecution 
 
 For the new timer, AsyncService will produce a new "delayed message" back to Plusar to wait for the timer to fire. 
-When the timer fires, AsyncService will call back to API service to process the timer. Here omits this timeout flow, to focus on the happy case. It should be straightforward to implement the timeout in API service. 
+When the timer fires, AsyncService will process the timer. Here omits this timeout scenario, to focus on the normal case. It should be straightforward to implement the timeout in API service. 
 
 For the new AsyncStateExecution, AsyncService will make a callback to worker application to execute the `SubmitState.execute` API implementation. The worker implementation will then send an email to user. The callback is controlled with backoff retry which can be easily done with Pulsar. 
 
@@ -490,13 +490,17 @@ AsynService will receive an event for the new timer task that just added. Simila
 
 #### 5: After 24 hours
 Assuming nothing changes for 24 hours, so the timer fires as the "delayed delivered message" arrives. 
-AsyncService will receive this delayed message, and call API service for this timer firing
+AsyncService will receive this delayed message, and handle this timer firing
 
-#### 6: API service handling timer fires
+#### 6: handle timer firing
 
-Now API service will check if this timer firing is enough to complete commandRequest of the stateExecution. If not enough, it will continue to wait. 
+First AsyncService will check if this timer firing is enough to complete commandRequest of the stateExecution. 
 
-In this case, it's enough -- because the commandRequest is "any_command_completed(...)". 
+If not enough, it will just update the `wait_until_command_results`. 
+
+If it's enough, it will move the stateExecution from `wait_until` to `execute` phase.
+
+In this example, it's enough -- because the commandRequest is "any_command_completed(...)". 
 
 Therefore, it will:
 * mark the wait_unti_status as "completed", and "execute_status" as "running"
