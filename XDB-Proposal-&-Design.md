@@ -545,7 +545,7 @@ class UserSignupProcess(Process):
 
     def get_communication_schema(self) -> CommunicationSchema:
         return CommunicationSchema.create(
-            CommunicationMethod.internal_channel_def("verify", None)
+            CommunicationMethod.local_queue_def("verify", None)
         )
 
     @rpc()
