@@ -300,22 +300,22 @@ The API service depends on the database. For example, when starting a process, i
 
 Then the record of the executing the AsyncState will be delivered to a MessageQueue via CDC. AsyncService will then invoke the worker's REST APIs(exposed via xdb SDK)
 
-More details to help you understand:
+A quick overview with some details to help you understand:
 * The database will have to "install" some xdb table schemas in order to run a xdb service. Like mentioned above, it will need tables for ProcessExecutions, AsyncStateExecutions as "xdb system tables".
 * The new xdb system tables will work together with user's other table for their business. XDB will access to both user custom tables for the Persistence API, and the xdb system tables for the rest.
-  * For example, when AsyncService invoking an AsyncState's execute API, it need to provide the requested data attributes. AsyncService will then read from user custom tables. When execute API is returned with some decision to update the data attributes, and also moving to next AsyncStates, AsyncService will atomically update the values in user custom tables, and inserting a new record for a new AsyncStateExecution.
+  * For example, when AsyncService invoking an AsyncState's execute API, it need to provide the requested local and global attributes. For global attributes, AsyncService will then read from user custom tables. Execute API will return some decision to update the local/global attributes, and also moving to next AsyncStates. To update the attributes, AsyncService will atomically update the values in user custom tables, and inserting a new record for a new AsyncStateExecution atomically. 
   * The new record of AsyncStateExecution will then be delivered to MessageQueue again 
 * The AsyncService will need to invoke worker with backoff retry as defined in the StateOptions of the AsyncState
 * The AsyncService will need to process the timer command as a durable timer service. There will be a "TimerTask" xdb system tables that deliver the timer task to AsyncService to process. 
 
-More details will be provided with example in the "Detailed Design" section.
+More details will be provided with example in the next "Detailed Design" section.
 
 ## Dependencies to use
-The end goal of of the xdb project is to support all the major databases as long as it satisfy the requirements:
+The end goal of of the XDB project is to support any databases as long as it satisfy the requirements:
 * Has transaction or conditional write for writing multiple records in multiple tables atomically
 * Has change data capture(CDC) support 
 
-As the initial phase of the project, MySQL and Postgres will be implemented first with making sure any other databases can be supported easily .
+As the initial phase of the project, MySQL, Postgres and MongoDB will be implemented first with making sure any other databases can be supported easily .
 
 Apache Pulsar will be chosen as the MessageQueue for the initial phase of the project. Technically, some other message queues can be used as long as it satisfy the requirements:
 * Has backoff retry & DLQ on consuming
@@ -329,32 +329,34 @@ One reason of Apache Pulsar is that not only it provides all above required feat
 * [Pulsar Debezium source connector](https://pulsar.apache.org/docs/next/io-cdc-debezium/)
 
 # Detailed design
-This sections will provide a lot more details of how to implement the xdb service, with an example to walk through how each components work together. 
+This sections will provide a lot more details of how to implement the XDB service, with an example to walk through how each components work together. 
 
 Note these are just for design discussion purposes. Just like any system designs, there could be some modification/difference in the actual implementation.
 
 ## Client APIs for clients
-For iWF, a "workflowId" is needed when starting a workflow. And the same workflowId can be reused to start different WorkflowExecutions. It's called "[IdReusePolicy](https://github.com/indeedeng/iwf/wiki/WorkflowOptions#idreusepolicy-for-workflowid)". A "RunId" is returned from server to identify a WorkflowExecution. 
+In iWF, a "workflowId" is needed when starting a workflow. This workflowId can be reused to start different WorkflowExecutions. It's called "[IdReusePolicy](https://github.com/indeedeng/iwf/wiki/WorkflowOptions#idreusepolicy-for-workflowid)". A "RunId" is returned from server to identify a WorkflowExecution. 
 
 This "workflowId" and IdReusePolicy is very powerful/useful. WorkflowId can be used directly to represent business identifier. For example, "user-signup-userId123" can be the workflowId for "userId123". When the workflow execution failed for any reasons, another workflow execution can be started to reuse the workflowId.
 
 Similarly in XDB, a "ProcessId" is needed to start a ProcessExecution. To reuse the same ProcessId, a ProcessExecutionId will be returned.
 
-In addition, because the persistence of a ProcessExecution is mapped to a table row, it needs additional info like tableName, primary_key_value. primary_key_value is needed so that xdb service can know which row of the table to load as the persistence.
+In addition, because the GlobalAttributes are mapped to a table row, it needs an "objectId" so that xdb service can know which row of the table to load as GlobalAttributes for the ProcessExecution.
 
 The code to start a process will be like below
 ```python
 client.start_object_process(
     "user-signup-process-userId123", # processId
     UserSignupProcess, # Process class 
-    "userId123", # objectId for primary key
     input,  # input for stating state if applicable
-    ProcessStartOptions(...) # other options like IdReusePolicy, initial data attributes
+    ProcessStartOptions( # optional configuration like IdReusePolicy, initial data attributes
+      "userId123", # objectId for primary key if using GlobalAttribute
+      ...
+    )
 )
 
 ```
 
-## xdb system tables
+## XDB system tables
 As mentioned above, to extend the database, some system tables are needed by xdb service.
 
 Below are the system tables that will be required to install into the database:
@@ -370,10 +372,20 @@ Below are the system tables that will be required to install into the database:
 | start_time| datetime| the start time|
 | timeout_seconds| int| the timeout|
 | history_event_id_sequence| int| the sequence number to generate history_event_id for history_event table|
-| info| blob| store additional static info like processType, workerUrl, tableName and primary_key value, use blob for extension|
+| info| blob| store additional static info like processType, workerUrl, tableName and objectId value, use blob for extension|
 
 Because of "IdReusePolicy" of ProcessId, "is_current" is needed to know which is the latest/current execution for the same ProcessId.
 
+#### xdb_sys_local_attribute
+
+| Column | Type| Description                                                                                                                                       | 
+|:---------------|:----|:----| 
+|     process_execution_id(PK)| string      | the process execution id  |
+| key(PK)| string| the local attribute key|
+| value| blob| the local attribute value|
+|     process_id   | string| the process id for lookup/debugging  |
+
+The primary key is composed by three columns: process_execution_id and key. 
 
 #### xdb_sys_async_state_execution 
 
@@ -389,7 +401,6 @@ Because of "IdReusePolicy" of ProcessId, "is_current" is needed to know which is
 | wait_until_commands| blob| the command details that will be waiting for|
 | wait_until_command_results| blob| the command completed results that have got so far|
 | execute_status| string| not_started, running, completed|
-| last_state_api_invoked_time| datetime| last time that invoking the state APIs(waitUntil/execute) for backoff retry|
 
 The primary key is composed by three columns: process_execution_id, async_state_id and state_execution_number. They together uniquely identify a state execution. 
 
@@ -415,7 +426,7 @@ Similarly, to implement the process timeout for the whole process execution, API
 
 Note that technically this table is not necessary to implement timers. As CDC can captures changes from `xdb_sys_process_execution` or `xdb_sys_async_state_execution` directly to start a timer. This is "duplicate" to make the implementation cleaner and easier. 
 
-#### xdb_sys_internal_queue
+#### xdb_sys_local_queue
 | Column | Type| Description                                                                                                                                       | 
 |:---------------|:----|:----| 
 |     process_execution_id(PK)| string      | the process execution id  |
@@ -427,8 +438,10 @@ Note that technically this table is not necessary to implement timers. As CDC ca
 Secondary unique index:
 * (process_execution_id, queue_name, message_id)
 
-This table represents the InternalQueue, which stores the messages for the queue.
-API service will write messages into this table, and also checking if the process_execution has met the required InternalQueueCommands.
+This table represents the LocalQueue, which stores the messages for the queue.
+API service will write messages into this table, and also checking if the process_execution has met the required LocalQueueCommands.
+
+GlobalQueue is much more complicated than LocalQueue. We omit it for this design and leave it for future with a separate design doc. 
 
 ### Other xdb system tables
 Above are the critical system tables that you need to understand as design proposal. 
@@ -487,7 +500,7 @@ The worker code is mostly the same as iWF's example, with slightly different at 
 class SubmitState(AsyncState[None]):
     def execute(self, ctx: WorkflowContext, input: Form, command_results: CommandResults, communication: Communication,
                 ) -> StateDecision:
-        input = persistence.get_data_attribute("form") # the initial data attributes will be set when starting the process, as like https://github.com/indeedeng/iwf/issues/278 so that database is source of truth before sending emails
+        input = persistence.get_global_attribute("form") # the initial global attributes will be set when starting the process atomically
         print(f"API to send verification email to {input.email}")
         return StateDecision.single_next_state(VerifyState)
 
@@ -499,15 +512,15 @@ class VerifyState(AsyncState[None]):
             TimerCommand.timer_command_by_duration(
                 timedelta(hours=24)
             ), 
-            InternalQueueCommand.by_name("verify"),
+            LocalQueueCommand.by_name("verify"),
         )
 
     def execute(self, ctx: WorkflowContext, input: T, command_results: CommandResults, persistence: Persistence,
                 communication: Communication,
                 ) -> StateDecision:
-        form = persistence.get_data_attribute("form")
+        form = persistence.get_global_attribute("form")
         if (
-                command_results.internal_queue_commands[0].status
+                command_results.local_queue_commands[0].status
                 == QueueCommandStatus.RECEIVED
         ):
             print(f"API to send welcome email to {form.email}")
@@ -517,7 +530,7 @@ class VerifyState(AsyncState[None]):
             return StateDecision.single_next_state(VerifyState)
 
 
-class UserSignupProcess(ObjectProcess):
+class UserSignupProcess(Process):
     def get_workflow_states(self) -> StateSchema:
         return StateSchema.with_starting_state(SubmitState(), VerifyState())
 
@@ -525,9 +538,9 @@ class UserSignupProcess(ObjectProcess):
         return PersistenceSchema.create(
             table_name = "user"
             primary_key = "user_id", primary_key_type = "string",
-            PersistenceField.data_attribute_def(col_name = "form", Form),
-            PersistenceField.data_attribute_def(col_name = "status", str),
-            PersistenceField.data_attribute_def(col_name = "source", str),
+            PersistenceField.global_attribute_def(col_name = "form", Form),
+            PersistenceField.global_attribute_def(col_name = "status", str),
+            PersistenceField.local_attribute_def("source", str),
         )
 
     def get_communication_schema(self) -> CommunicationSchema:
@@ -539,20 +552,21 @@ class UserSignupProcess(ObjectProcess):
     def verify(
             self, source: str, persistence: Persistence, communication: Communication
     ) -> str:
-        status = persistence.get_data_attribute("status")
+        status = persistence.get_global_attribute("status")
         if status == "verified":
             return "already verified"
-        persistence.set_data_attribute("status", "verified")
-        persistence.set_data_attribute("source", source)
-        communication.publish_to_internal_queue("verify")
+        persistence.set_global_attribute("status", "verified")
+        persistence.set_local_attribute("source", source)
+        communication.publish_to_local_queue("verify")
         return "done"
 ```
 The code to start a process will be like below
 ```python
 
-client.start_object_process("user-signup-process-"+user_id, UserSignupProcess, user_id , None,  # None because the startingState doesn't need input
+client.start_object_process("user-signup-process-"+user_id, UserSignupProcess , None,  # None because the startingState doesn't need input
     ProcessStartOptions(
-       initial_upsert_data_attributes = {
+       object_id = user_id, # id for mapping global attribute to a database table row
+       initial_upsert_global_attributes = {
            "form": form_input, 
            "status": "waiting",
        }
@@ -568,6 +582,7 @@ With the above setup(database, worker and client code), here is how they will be
 This request is sent to the API service of a XDB service. The API service will atomically(using database transaction):
 * Insert a new record into `xdb_sys_process_execution` if not exists 
 * Insert a new record into `xdb_sys_timer_task`
+* Upsert the global attribute into table `user`
 * Because `UserSignupProcess` has a starting state, API service will also insert a new record to `xdb_sys_async_state_execution`
   * SubmitState doesn't implement `wait_until`, so the `wait_until_status` will be "skipped"
 
@@ -581,9 +596,11 @@ When the timer fires, AsyncService will process the timer. Here omits this timeo
 
 For the new AsyncStateExecution, AsyncService will make a callback to worker to execute the `SubmitState.execute` API implementation. The worker implementation will then send an email to user. The callback is controlled with backoff retry which can be easily done with Pulsar. 
 
-Note that before AsyncService invoke the State APIs, it will load the data from user tables according to the PersistenceLoadingPolicy. 
+Note that before AsyncService invoke the State APIs, it will load the attributes from user tables according to the PersistenceLoadingPolicy -- load the global and local attributes from user table and xdb_sys_local_attribute table.
 
-`SubmitState.execute` returns a StateDecision to go to next state. On receiving this StateDecision, AsyncService will atomically:
+Worker will execute `SubmitState.execute`, and returns a StateDecision to go to next state. The decision is to go to a next state.
+
+On receiving this StateDecision, AsyncService will atomically:
 * update the status of the current AsyncStateExecution
 * write a new AsyncStateExecution for the next state `VerifyState` 
 
@@ -596,11 +613,11 @@ CommandRequest.for_any_command_completed(
             TimerCommand.timer_command_by_duration(
                 timedelta(hours=24)
             ), 
-            InternalQueueCommand.by_name("verify"),
+            LocalQueueCommand.by_name("verify"),
         )
 ```
 To handle this commandRequest, AsyncService will atomically:
-* check if the `InternalQueue` of "verify" has any message to complete the command. 
+* check if the `LocalQueue` of "verify" has any message to complete the command. 
 * if there is no, it will then mark the status to "waiting_commands_completed" with the commandRequest
 * it will also write a new record to the xdb_sys_timer_tasks for the TimerCommand of 24 hours
 
@@ -627,7 +644,9 @@ Therefore, it will:
 * clean up the timer tasks
 
 #### 7: CDC->Pulsar->AsyncService 4
-On receiving event that an AsyncStateExecution is "running", AsyncService will then invoke the `VerifyState.execute` API with the commandResults. The commandResults contain information that the timer has fired, but no message received for the InternalQueue.
+On receiving event that an AsyncStateExecution is "running", AsyncService will then invoke the `VerifyState.execute` API with the commandResults. The commandResults contain information that the timer has fired, but no message received for the LocalQueue.
+
+Similar to CDC->Pulsar->AsyncService 1, XDB service will load attributes before invoking the API.
 
 Therefore, worker will go to the branch to send a "Reminder Email" to user, and then return a StateDecision to go back to the VerifyState again.
 
@@ -646,16 +665,16 @@ client.invoke_rpc(username, UserSignupWorkflow.verify, source)
 #### 9: API service handles RPC request
 When the API service handles this request, it will invoke the RPC API implementation in worker. 
 
-Similar to AsyncService invoke the State APIs,  before invoking RPC, API service will load the data from user tables according to the PersistenceLoadingPolicy. 
+Similar to AsyncService invoke the State APIs,  before invoking RPC, API service will load the attributes the PersistenceLoadingPolicy. 
 
 The `UserSignupProcess.verify` will be invoked and return a response:
 * update the data attribute "status" to "verified"
 " update the data attribute "source" to "email"
-" publish a message to the InternalQueue "verify". 
+" send a message to the LocalQueue "verify". 
 
 This RPC response will be processed by API service, atomically:
 * update the "user" table columns "status" and "source"
-* check if the new message to be added to InternalQueue "verify" can be enough to complete a stateExecution
+* check if the new message to be added to LocalQueue "verify" can be enough to complete a stateExecution
   * if not, then just add it to the queue
   * if yes, then add the message to the "wait_until_command_results", mark the wait_until_status to completed and execute_status to running
 
@@ -663,7 +682,7 @@ This RPC response will be processed by API service, atomically:
 #### 10: CDC->Pulsar->AsyncService 7
 On receiving event that an AsyncStateExecution is "running", AsyncService will then invoke the `VerifyState.execute` API with the commandResults. 
 
-This timer, the commandResults contain information that the InternalQueueCommand has completed. So it will send an "welcome email" to signup user, and return a StateDecision to complete the process. 
+This timer, the commandResults contain information that the LocalQueueCommand has completed. So it will send an "welcome email" to signup user, and return a StateDecision to complete the process. 
 
 On receiving the StateDecision, AsyncService will mark the stateExecution as completed, and the processExecution as completed.
 
