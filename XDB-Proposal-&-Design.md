@@ -11,7 +11,7 @@ This means nothing will be dropped from the database that it extended from -- al
 
 Internally, xdb utilize database CDC(change data capture) + message queue as implementation, which is a popular design pattern for async programming in the industry. Therefore, from another point of view, xdb creates an abstraction of this design pattern. So that users don't need to implement this pattern themselves(which requires to deal with a lot of low level details of a database). 
 
-XDB is to extending any database into an application logic transactional platform (ALTP), without creating new database. You can learn more about ALTP from the article ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/) from [Yoko Li](https://a16z.com/author/yoko-li/), [Martin Casado](https://a16z.com/author/martin-casado/), and [Satish Talluri](https://a16z.com/author/satish-talluri/). This design doc will show you how it applies to XDB. 
+XDB is to extending any database into an application logic transactional platform (ALTP), without creating new database. You can learn more about ALTP from the article ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/) from [Yoko Li](https://a16z.com/author/yoko-li/), [Martin Casado](https://a16z.com/author/martin-casado/), and [Satish Talluri](https://a16z.com/author/satish-talluri/). The rest of this design doc will quote on this article several times. 
 
 ## Start from the problem
 As of today, there are many excellent database products -- from SQL to NoSQL, and to even "NewSQL". They all 
