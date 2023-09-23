@@ -160,7 +160,7 @@ class UserSignupWorkflow(ObjectWorkflow):
 While they have a real database(like MySQL/Postgres) table `user`:
 | Column | Type| Description                                                                                                                                       | 
 |:---------------|:----|:----| 
-|     user(PK)| string      | the timer id  |
+|     user_id(PK)| string      | the user id  |
 | status| string| "verified" or "waiting"|
 | form|json| other static info from submission like email address|
 | source| string| how does the user verify the account|
