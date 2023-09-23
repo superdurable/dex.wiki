@@ -176,7 +176,7 @@ These are the component names that we will be using:
 
 * **xdb application**: user application of xdb
 * **worker**: part of the xdb application. The implementation of process using the xdb programming models, using xdb SDK. It exposes REST APIs to be called by xdb service, which works as "worker" of the process. 
-* **client**: another part of the application that needs to interact with the process: process, stop, waitForCompletion, getResults, invoking RPC etc
+* **client**: another part of the application that needs to interact with the process: start, stop, waitForCompletion, getResults, invoking RPC etc
 * **xdb service**: the service of xdb as an extension of the user database
 * **xdb api service**: part of an xdb service: the API service handles synchronous request from clients
 * **xdb async service**: another part of an xdb service: the Async service implements the async implementation like invoking AsyncStatewith backoff retry,  durable timers, etc
