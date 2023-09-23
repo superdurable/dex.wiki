@@ -180,61 +180,99 @@ Interestingly, this idea seems to match with the prediction in ["The Modern Tran
 > The other way is to tie the workflow engine to a database that is aware of the workflow transactional semantics. This hasn’t quite happened yet, but it’s not hard to believe it will. 
 
 ## XDB concepts
-Though the xdb concepts and SDKs will be mostly the same, they will still have some difference for various reasons.
 
-### Why some concepts are renamed from iWF
-As you see, some concepts are renamed. They based on the feedback/learning of people using iWF, and 
-based on the fact that xdb will be operating directly on database table which usually represent business "objects". 
+To wrap up the goal of XDB, these are the concepts that XDB will implement and exposed to users.
+
+
+* **XDB application**: user application of XDB
+  * **worker**: part of the XDB application. The implementation of process using the XDB programming models, using XDB SDKs. It exposes REST APIs to be called by XDB service, which works as "worker" of the process. 
+  * **client**: another part of the application that needs to interact with the process: start, stop, waitForCompletion, getResults, invoking RPC etc
+* **XDB service**: the service of XDB as an extension of the user database
+* Database: a regular OLTP database that XDB will be extended from, to provide this XDB programming model 
+
+Within the programming model:
+
+* Process: The top level concept of the programming model(just like "Workflow" in iWF or other workflow engines). It contains all other elements including business data and logic. All is defined as code using developers' native programming languages. 
+  * ProcessExecution: an execution of a process. 
+  * Persistence: the data that will be accessible during the execution of the process, by AsyncState and RPC.
+    * LocalAttribute: the data that only lives during the lifetime of a single ProcessExecution. 
+    * GlobalAttribute: the data that lives over the lifetime of a ProcessExecution, and shared across and multiple ProcessExecutions
+  * Communication
+    * LocalQueue: a message queue that will be accessed during the execution of the process
+    * GlobalQueue: a message queue that lives over the lifetime of a ProcessExecution, and shared across and multiple ProcessExecutions
+  * AsyncState: A business logic unit to be invoked by XDB server and running asynchronously. 
+    * WaitUntil Method: an method for developer to implement, which returns some CommandRequests. It is invoked by XDB service and executed in worker.
+      * CommandRequest: An object returned from WaitUntil to tell XDB what commands to wait for
+        * TimerCommand: A command to wait for a durable timer to fire
+        * LocalQueueCommand: A command to wait for some messages to consume in LocalQueue
+        * GlobalQueueCommand: A command to wait for some messages to consume in GlobalQueue
+        * WaitingType: because a command request could return a list of commands, waiting type will tell how to wait for the combination of them (allOf, AnyOf or more complex combination of Any and All)
+    * Execute Method: an method for developer to implement, which returns a StateDecision to tell what is next. It is invoked by XDB service and executed in worker.
+      * StateDecision: A StateDecision can be:
+        * Going to single next AsyncState as sequenced steps in single thread
+        * Going to multiple next AsyncState as in-parallel threads
+        * Complete/fail the ProcessExecution
+        * DeadEnd as just stopping the current thread only
+  * RPC: A business logic unit as an interface of the ProcessExecution. It's invoked by client and executed in worker. But different from AsyncState, it's synchronously executing so that it can return to the client calls. 
+    * RPC can have same access to Persistence, LocalQueue and GlobalQueue, and even start new threads of AsyncState.
+        
+"GlobalAttribute" is essentially the new idea that we just discussed -- it will map to user database's tables directly. So that it can store "Business Data" as stated in ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/).
+
+While "LocalAttribute" is the same as "Data Attribute" in iWF.  
+
+
+
+### Concepts renaming from iWF
+
+Though the XDB is "reusing" the programming model, there are concepts renaming based on the feedback/learning of people using iWF, and 
+based on the fact that XDB will be operating directly on database table which usually represent business "objects". 
 
 * Workflow --> Process
+  * WorkflowId --> ProcessId
+  * WorkflowRunId --> ProcessExecutionId
+  * WorkflowExecution --> ProcessExecution
 * WorkflowState --> AsyncState
-* WorkflowExecution --> ProcessExecution
-* ObjectWorkflow --> ObjectProcess (the interface/baseClass in iWF/xdb SDKs)
-* InternalChannel --> InternalQueue
+* InternalChannel --> LocalQueue
+* DataAttribute --> Local Attribute
 
-### Functionalities to drop
-We will drop some functionalities from iWF for now
-* Search Attribute: since a table row is mapped directly to a ProcessExecution, users will just use regular database indexes for searching for them. There is no strong need to have search attributes. Though it may come back in the future -- when we need to provide searching based on search engines like ElasticSearch 
-* SignalChannel: this is a deprecated concept in iWF. Technically InternalChannel/InternalQueue will do the same thing 
+Also there are things like "StateExecutionLocal" and "RecordEvents" are dropped as they turned out not too useful. 
 
-### New functionalities to add 
+### New functionalities that XDB can provide
 Something will/may be added in the future. To keep this proposal simple, they are just briefly described:
 
+* GlobalAttribute: as mentioned above, it lives over the lifetime of a ProcessExecution, mapped to database table column.
 * SharedQueue: as opposed to InternalQueue, it's shared across multiple ProcessExecutions 
 * Read/write with transaction across multiple tables
+* Caching
+* GlobalAttribute that is linked to other external storage like S3
 
-Please note that, you don't need to understand those new things for the design. They won't be implemented at the first phase of the project.
+Note that some new functionalities won't be implemented at the first phase of the project and is too much to cover in this design doc. But it should be natural to implement once you understand the the core design of XDB.
 
-Some more details will be provided in the FAQ section.
 
 # Tech Stack and high-level design
 This section will describe the high level design of this project. 
-It will start from xdb users' point of view -- what is the interaction between xdb applications and xdb service.
-And then go to the architecture of xdb service -- how xdb service interact with its dependencies.
+It will start from XDB users' point of view -- what is the interaction between XDB applications and XDB service.
+And then go to the architecture of XDB service -- how XDB service interact with its dependencies.
 
 Finally we discuss the actual dependencies that this project will start with -- Apache Pulsar.
 
-These are the component names that we will be using:
+## Internal implementation concepts
+Here are the more concepts names that we will be using:
 
-* **xdb application**: user application of xdb
-* **worker**: part of the xdb application. The implementation of process using the xdb programming models, using xdb SDK. It exposes REST APIs to be called by xdb service, which works as "worker" of the process. 
-* **client**: another part of the application that needs to interact with the process: start, stop, waitForCompletion, getResults, invoking RPC etc
-* **xdb service**: the service of xdb as an extension of the user database
-* **xdb api service**: part of an xdb service: the API service handles synchronous request from clients
-* **xdb async service**: another part of an xdb service: the Async service implements the async implementation like invoking AsyncStatewith backoff retry,  durable timers, etc
-* **database**: the user database that xdb will be depending and extending from
-* **CDC**: dependency of xdb service. Change data capture of the database
-* **Message Queue**: dependency of xdb service. the message queue that xdb will be used for consuming CDC streams, and implementing backoff retry and durable timers
+* **XDB api service**: part of an XDB service: the API service handles synchronous request from clients
+* **XDB async service**: another part of an XDB service: the Async service implements the async implementation like invoking AsyncState APIs with backoff retry,  durable timers, etc
+* **database**: the user database that XDB will be depending and extending from
+* **CDC**: dependency of XDB service. Change data capture of the database
+* **Message Queue**: dependency of XDB service. the message queue that XDB will be used for consuming CDC streams, and implementing backoff retry and durable timers
 
 
-
-## XDB service as a black box
+## From XDB developers' point of view
 
 
 <img width="598" alt="Screenshot 2023-09-21 at 8 36 43 PM" src="https://github.com/xdblab/xdb/assets/4523955/7e8e302d-cb66-4588-8bb8-0d807b7b9776">
 
 
-From xdb's end users' point of view, xdb service 's just a black box. 
+From XDB's end users(developers)' point of view, XDB service 's just a black box. 
 
 To implement an xdb application, they will implement the async process as a worker which exposed a REST API. XDB service will invoke those APIs. XDB service also expose REST APIs to start/stop/etc processes, which is invoked from client that need to interact with the process. 
 
