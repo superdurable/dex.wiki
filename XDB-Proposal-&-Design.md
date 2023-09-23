@@ -218,7 +218,7 @@ Within the programming model:
         
 "GlobalAttribute" is essentially the new idea that we just discussed -- it will map to user database's tables directly. So that it can store "Business Data" as stated in ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/).
 
-While "LocalAttribute" is the same as "Data Attribute" in iWF.  
+While "LocalAttribute" is the same as "Data Attribute" in iWF. It's for storing "application state".
 
 
 
