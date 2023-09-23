@@ -237,12 +237,10 @@ based on the fact that XDB will be operating directly on database table which us
 
 Also there are things like "StateExecutionLocal" and "RecordEvents" are dropped as they turned out not too useful. 
 
-### New functionalities that XDB can provide
+### Other new functionalities that XDB can provide
 Something will/may be added in the future. To keep this proposal simple, they are just briefly described:
 
-* GlobalAttribute: as mentioned above, it lives over the lifetime of a ProcessExecution, mapped to database table column.
-* SharedQueue: as opposed to InternalQueue, it's shared across multiple ProcessExecutions 
-* Read/write with transaction across multiple tables
+* Read/write with transaction across multiple tables of the database
 * Caching
 * GlobalAttribute that is linked to other external storage like S3
 
