@@ -1,6 +1,8 @@
 # Overview
-This is the design and proposal doc of xdb project. It will starts with the goal of the project, 
+This is the design and proposal doc of XDB project. It will starts with the goal of the project, 
  then the high level design with tech stacks, and how all the components work together. Then a detailed design section with example.
+
+The doc will make quotes from the article ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/) from [Yoko Li](https://a16z.com/author/yoko-li/), [Martin Casado](https://a16z.com/author/martin-casado/), and [Satish Talluri](https://a16z.com/author/satish-talluri/) for several times. 
 
 # Goal
 
@@ -9,9 +11,9 @@ XDB is not a new database. It's "eXtending a database with an async programming 
 
 This means nothing will be dropped from the database that it extended from -- all the existing functionalities of a database will be kept. With XDB, a database will provide both synchronous and asynchronous programming experience. 
 
-Internally, xdb utilize database CDC(change data capture) + message queue as implementation, which is a popular design pattern for async programming in the industry. Therefore, from another point of view, xdb creates an abstraction of this design pattern. So that users don't need to implement this pattern themselves(which requires to deal with a lot of low level details of a database). 
+Internally, XDB utilize database CDC(change data capture) + message queue as implementation, which is a popular design pattern for async programming in the industry. Therefore, from another point of view, XDB creates an abstraction of this design pattern. So that users don't need to implement this pattern themselves(which requires to deal with a lot of low level details of a database). 
 
-XDB is to extending any database into an application logic transactional platform (ALTP), without creating new database. You can learn more about ALTP from the article ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/) from [Yoko Li](https://a16z.com/author/yoko-li/), [Martin Casado](https://a16z.com/author/martin-casado/), and [Satish Talluri](https://a16z.com/author/satish-talluri/). The rest of this design doc will quote on this article several times. 
+XDB is to extending any database into an application logic transactional platform (ALTP), without creating new database, defined in the article ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/). 
 
 ## Start from the problem
 As of today, there are many excellent database products -- from SQL to NoSQL, and to even "NewSQL". They all 
@@ -38,7 +40,9 @@ Those solutions are complicated:
 * Have to deal with a lot of low level APIs(like the CDC message schema)
 * May require a lot of work to sync/transport data between different services and database
 
-Similarly, the problem is stated in ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/)
+### Another description of the problem
+The problem is stated in a different way in ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/):
+
 > In fact, the transactional database (generally called OLTP — short for online transaction processing — database) has been so central to application development that, over time, it consumed more and more application functionality. However, microservices and other modern application architectures introduced new complexities into application design: Developers needed to manage data across different services and ensure consistency between them, which forced them to build complex data synchronization and processing mechanisms in-house. 
 
 And 
@@ -53,12 +57,14 @@ What if a database and an async programming framework become the same service? T
 The iWF programming model is a perfect fit for this idea. It could work seamlessly with any database.
 
 ### What is iWF programming model
-Here is a quick introduction to iWF(Indeed workflow engine)'s async programming model.
+Here is a quick introduction to iWF(Indeed workflow engine)'s async programming model if you are not familiar with it.
+[IWF(Indeed Workflow Engine)](https://github.com/indeedeng/iwf) is production proved workflow engine that is powerful to build complicated use cases, easy to learn and use. It provides both a programming framework(via SDKs) and a service.
 
 In iWF framework, users will define a "persistence schema" for storing custom data as "data attributes". 
-The persistence is accessible for other two basic components of an iWF workflow: "WorkflowState" and "RPC". User will write code to read and write the data of the persistence. 
 
-In the python SDK [example](https://github.com/indeedeng/iwf-python-samples/tree/main)(because python is shorter. Java and Golang SDKs are also available in iWF):
+The persistence is accessible for other two basic components of an iWF workflow: "WorkflowState" and "RPC". User will define business logic using code in WorkflowState and RPC. They will read and write the data of the persistence.
+
+There is a Python [example](https://github.com/indeedeng/iwf-python-samples/tree/main)(just because Python is shorter. Java and Golang SDKs are also available in iWF, and any language can easily implement iWF protocol):
 ```python
 class SubmitState(WorkflowState[Form]):
     def execute(self, ctx: WorkflowContext, input: Form, command_results: CommandResults, persistence: Persistence,
@@ -103,7 +109,7 @@ class UserSignupWorkflow(ObjectWorkflow):
         return "done"
 ```
 
-You can read more details in the [iWF wiki](https://github.com/indeedeng/iwf/wiki/Basic-concepts-overview). The iWF programming model is really simple to understand, here is a brief summary:
+The iWF programming model is really simple to understand, here is a brief summary:
 * WorkflowState is the basic unit of a async process(called workflow). It contains two methods to implement by user code: "waitUntil" and "execute". 
   * "waitUntil" is invoked by iWF server firstly if implemented, to return some commands for server to wait for. Once commands are completed, 
   * "execute" is invoked to return a StateDecision.
@@ -112,7 +118,8 @@ You can read more details in the [iWF wiki](https://github.com/indeedeng/iwf/wik
 * RPC is for client to interact with the workflow after it started. Also implemented by user code, and invoked by server.
 * Persistence is the data that can be accessed in the above WorkflowState/RPC programming. 
 
-IWF is production proved that is powerful to build complicated use cases, easy to learn and use. 
+You can read more details in the [iWF wiki](https://github.com/indeedeng/iwf/wiki/Basic-concepts-overview). 
+
 
 ### The source of truth problem in typical workflow engines like iWF
 The "data attributes" in iWF is stored in iWF separately from users' database. This could not work well in application:
@@ -120,7 +127,7 @@ The "data attributes" in iWF is stored in iWF separately from users' database. T
 * The persistence just like a simple KV storage which cannot be used as a real database. It is not comparable with modern database. It missing index, aggregation, view, multi-row transactions, ... see more details in [iWF wiki about pros and cons of the persistence](https://github.com/indeedeng/iwf/wiki/What-are-Pros-and-Cons-of-using-iWF-as-a-database-for-permanent-data-storage%3F). 
 * It's tricky and complicated to integrate with other database, which often will be used as "source of truth" for business. 
 
-Again as stated in ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/):
+As stated in ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/):
 > * **Business data (“data”)** refers to the business-critical data traditionally stored in an OLTP database for persistence and processing (e.g. user profile info such as name, address, credit score, etc.).
 
 > * **Application state** refers to the current state of the system; the application state is determined by a value stored in a data storage system and which step the program’s execution is on in a finite state machine (e.g. the state of an order, such as “order received,” “inventory checked,” “credit checked,” “shipped,” “returned”).
@@ -150,23 +157,33 @@ class UserSignupWorkflow(ObjectWorkflow):
 ...
 ```
 
-See "table_name", "primry_key" and "col_name".
+While they have a real database(like MySQL/Postgres) table `user`:
+| Column | Type| Description                                                                                                                                       | 
+|:---------------|:----|:----| 
+|     user(PK)| string      | the timer id  |
+| status| string| "verified" or "waiting"|
+| form|json| other static info from submission like email address|
+| source| string| how does the user verify the account|
+
 
 These mean that that the same workflow code will be operating **directly** on the database:
-* Each workflow execution will be mapped to a row of table "user" 
-* To map to a specific row,  the "primary_key" of the table "id" is needed
+* Each workflow execution can be mapped to a row of table "user" 
 * Attributes "data_attribute_form", "data_attribute_status" and "data_attribute_verified_source" are mapped to the columns of the table
 
-And the rest of the code is mostly the same:
+Then the rest of the code is mostly the same, but just operating on the database directly:
 * Any `persistence.get_data_attribute(...)` is reading from the table row
 * Any `persistence.set_data_attribute(...)` is writing into the table row
 * The persistence read/write in a WorkflowState/RPC can be atomic if using [locking for persistence policy](https://github.com/indeedeng/iwf/wiki/Persistence#persistence-loading-policy)
 
-## Some difference from iWF
+
+Interestingly, this idea seems to match with the prediction in ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/):
+> The other way is to tie the workflow engine to a database that is aware of the workflow transactional semantics. This hasn’t quite happened yet, but it’s not hard to believe it will. 
+
+## XDB concepts
 Though the xdb concepts and SDKs will be mostly the same, they will still have some difference for various reasons.
 
-### Concepts Naming 
-We will change some concepts based on the feedback/learning of people using iWF, and 
+### Why some concepts are renamed from iWF
+As you see, some concepts are renamed. They based on the feedback/learning of people using iWF, and 
 based on the fact that xdb will be operating directly on database table which usually represent business "objects". 
 
 * Workflow --> Process
