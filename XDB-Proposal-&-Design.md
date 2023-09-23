@@ -11,7 +11,7 @@ This means nothing will be dropped from the database that it extended from -- al
 
 Internally, xdb utilize database CDC(change data capture) + message queue as implementation, which is a popular design pattern for async programming in the industry. Therefore, from another point of view, xdb creates an abstraction of this design pattern. So that users don't need to implement this pattern themselves(which requires to deal with a lot of low level details of a database). 
 
-XDB is to extending any database into an application logic transactional platform (ALTP), without creating new database. See "Background" section to understand the article "The Modern Transactional Stack" from [Yoko Li](https://a16z.com/author/yoko-li/), [Martin Casado](https://a16z.com/author/martin-casado/), and [Satish Talluri](https://a16z.com/author/satish-talluri/) and how it applies to XDB. 
+XDB is to extending any database into an application logic transactional platform (ALTP), without creating new database. You can learn more about ALTP from the article ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/) from [Yoko Li](https://a16z.com/author/yoko-li/), [Martin Casado](https://a16z.com/author/martin-casado/), and [Satish Talluri](https://a16z.com/author/satish-talluri/). This design doc will show you how it applies to XDB. 
 
 ## Start from the problem
 As of today, there are many excellent database products -- from SQL to NoSQL, and to even "NewSQL". They all 
@@ -38,16 +38,23 @@ Those solutions are complicated:
 * Have to deal with a lot of low level APIs(like the CDC message schema)
 * May require a lot of work to sync/transport data between different services and database
 
+Similarly, the problem is stated in ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/)
+> In fact, the transactional database (generally called OLTP — short for online transaction processing — database) has been so central to application development that, over time, it consumed more and more application functionality. However, microservices and other modern application architectures introduced new complexities into application design: Developers needed to manage data across different services and ensure consistency between them, which forced them to build complex data synchronization and processing mechanisms in-house. 
 
-## The new solution: async programming framework as part of a database
+And 
+> LAMP on a database wasn’t sufficient for scale. And a giant hairball of queues and retry logic is too brittle. To deal with this, we’ve seen, over the last few years, the emergence of new solutions that bring sanity back to transactional logic. They can be roughly categorized as either workflow-centric approaches or database-centric approaches.
 
-What if a database can provide async programming model out of the box?
-* Users will not need different dependencies to build applications
+## The new solution: async programming framework unified with a database
+
+What if a database and an async programming framework become the same service? Then 
+* Users will have an async framework to build reliable process
 * No need to sync/transport data between databases and others
 
 The iWF programming model is a perfect fit for this idea. It could work seamlessly with any database.
 
 ### What is iWF programming model
+Here is a quick introduction to iWF(Indeed workflow engine)'s async programming model.
+
 In iWF framework, users will define a "persistence schema" for storing custom data as "data attributes". 
 The persistence is accessible for other two basic components of an iWF workflow: "WorkflowState" and "RPC". User will write code to read and write the data of the persistence. 
 
@@ -107,10 +114,26 @@ You can read more details in the [iWF wiki](https://github.com/indeedeng/iwf/wik
 
 IWF is production proved that is powerful to build complicated use cases, easy to learn and use. 
 
-### Seamless working with the database
-Since iWF programming model provides "Persistence", it would be much nicer if the persistence schema of the above workflow can be mapped directly to a database scheme, rather than having it as a separate storage outside of database.
+### The source of truth problem in typical workflow engines like iWF
+The "data attributes" in iWF is stored in iWF separately from users' database. This could not work well in application:
+* Data are deleted after the workflow execution is completed(with some retention)
+* The persistence just like a simple KV storage which cannot be used as a real database. It is not comparable with modern database. It missing index, aggregation, view, multi-row transactions, ... see more details in [iWF wiki about pros and cons of the persistence](https://github.com/indeedeng/iwf/wiki/What-are-Pros-and-Cons-of-using-iWF-as-a-database-for-permanent-data-storage%3F). 
+* It's tricky and complicated to integrate with other database, which often will be used as "source of truth" for business. 
 
-If user will define the PersistenceSchema like this with additional information to associate with their database:
+Again as stated in ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/):
+> * **Business data (“data”)** refers to the business-critical data traditionally stored in an OLTP database for persistence and processing (e.g. user profile info such as name, address, credit score, etc.).
+
+> * **Application state** refers to the current state of the system; the application state is determined by a value stored in a data storage system and which step the program’s execution is on in a finite state machine (e.g. the state of an order, such as “order received,” “inventory checked,” “credit checked,” “shipped,” “returned”).
+
+> * **Business logic** refers to the part of the program that deals with how the application actually works or what it does, instead of execution details (e.g. “If user_income > $100K & credit_score >650 ⇒ mortgage_approved = TRUE”).
+
+> workflow engines work primarily on application state rather than the business data, and often require some complexity when integrating with traditional databases.
+
+
+### Seamless working with the database
+It would be much nicer if the persistence in iWF programming model can be mapped directly to a "real database", rather than having it as a separate storage outside of database. All the read/write in the programming model is just operating on the database that users wanted to sync to when using workflow engines. 
+
+Based on the above example, what if user will define the PersistenceSchema like this with additional information to associate with their database?:
 ```python
 class UserSignupWorkflow(ObjectWorkflow):
     def get_workflow_states(self) -> StateSchema:
