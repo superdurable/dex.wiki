@@ -201,19 +201,19 @@ Within the programming model:
     * **LocalQueue**: a message queue that will be accessed during the execution of the process
     * **GlobalQueue**: a message queue that lives over the lifetime of a ProcessExecution, and shared across and multiple ProcessExecutions
   * **AsyncState**: A business logic unit to be invoked by XDB server and running asynchronously. 
-    * **WaitUntil Method**: an method for developer to implement, which returns some CommandRequests. It is invoked by XDB service and executed in worker.
+    * **WaitUntil Method**: an **optional** method for developer to implement, which returns a CommandRequest to tell XDB service to wait for something. It is invoked by XDB service and executed in worker.
       * **CommandRequest**: An object returned from WaitUntil to tell XDB what commands to wait for
         * **TimerCommand**: A command to wait for a durable timer to fire
         * **LocalQueueCommand**: A command to wait for some messages to consume in LocalQueue
         * **GlobalQueueCommand**: A command to wait for some messages to consume in GlobalQueue
         * **WaitingType**: because a command request could return a list of commands, waiting type will tell how to wait for the combination of them (allOf, AnyOf or more complex combination of Any and All)
-    * **Execute Method**: an method for developer to implement, which returns a StateDecision to tell what is next. It is invoked by XDB service and executed in worker.
+    * **Execute Method**: a **required** method for developer to implement, which returns a StateDecision to tell what is next. It is invoked by XDB service and executed in worker.
       * **StateDecision**: A StateDecision can be:
         * Going to single next AsyncState as sequenced steps in single thread
         * Going to multiple next AsyncState as in-parallel threads
         * Complete/fail the ProcessExecution
         * DeadEnd as just stopping the current thread only
-  * **RP**C: A business logic unit as an interface of the ProcessExecution. It's invoked by client and executed in worker. But different from AsyncState, it's synchronously executing so that it can return to the client calls. 
+  * **RPC**: A business logic unit as an interface of the ProcessExecution. It's invoked by client and executed in worker. But different from AsyncState, it's synchronously executing so that it can return to the client calls. 
     * RPC can have same access to Persistence, LocalQueue and GlobalQueue, and even start new threads of AsyncState.
         
 "GlobalAttribute" is essentially the new idea that we just discussed -- it will map to user database's tables directly. So that it can store "Business Data" as stated in ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/).
@@ -236,6 +236,11 @@ based on the fact that XDB will be operating directly on database table which us
 * DataAttribute --> Local Attribute
 
 Also there are things like "StateExecutionLocal" and "RecordEvents" are dropped as they turned out not too useful. 
+
+Side Note: I will write a story in the future for why changing the term **workflow** to **process**. Long story short -- 
+* It's just overloaded with some other domain specific technologies
+* "workflow" is just one of the categories of use cases. While process is more generic as a technical concept. (think about OS process, this is distributed application process).
+* Even Temporal team has admitted "Workflow" is not a good term. And they are now calling it "DurableExecution".   
 
 ### Other new functionalities that XDB can provide
 Something will/may be added in the future. To keep this proposal simple, they are just briefly described:
@@ -285,6 +290,11 @@ The `waitUntil` API will be invoked if implemented to return some commands. Afte
 
 Note that XDB service is essentially a "rewrite" of iWF server, while keep the SDKs and protocol between server and SDKs ("xdb-apis" repo is a folk of "iwf-idl" repo. Same for SDKs). 
 
+Side Note: Instead AsyncService is making callback, another way is to let worker **pull** tasks from AsyncService to process. Reasons we do "Push" rather "Pull" :
+* Push is just much easier to implement for now. 
+* XDB workers are fully stateless, which makes it possible to use push(some others like Cadence workers are semi-stateless, so that they have to implement pulling)
+* XDB will implement pull when it's the time
+ 
 ## XDB service architecture
 
 Now dive into the implementation of XDB service:
