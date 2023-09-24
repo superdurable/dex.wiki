@@ -4,7 +4,7 @@ This is the design and proposal doc of XDB project. It will starts with the goal
 
 The doc will make quotes from the article ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/) from [Yoko Li](https://a16z.com/author/yoko-li/), [Martin Casado](https://a16z.com/author/martin-casado/), and [Satish Talluri](https://a16z.com/author/satish-talluri/) for several times. 
 
-## Revision
+### Revision
 * 09/24/2023: changed `objectId` to `globalAttributePkValue` to be more clear for what it is
 
 # Goal
