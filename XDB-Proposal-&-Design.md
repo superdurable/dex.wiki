@@ -4,6 +4,9 @@ This is the design and proposal doc of XDB project. It will starts with the goal
 
 The doc will make quotes from the article ["The Modern Transactional Stack"](https://a16z.com/the-modern-transactional-stack/) from [Yoko Li](https://a16z.com/author/yoko-li/), [Martin Casado](https://a16z.com/author/martin-casado/), and [Satish Talluri](https://a16z.com/author/satish-talluri/) for several times. 
 
+## Revision
+* 09/24/2023: changed `objectId` to `globalAttributePkValue` to be more clear for what it is
+
 # Goal
 
 ## What is XDB
@@ -350,7 +353,7 @@ This "workflowId" and IdReusePolicy is very powerful/useful. WorkflowId can be u
 
 Similarly in XDB, a "ProcessId" is needed to start a ProcessExecution. To reuse the same ProcessId, a ProcessExecutionId will be returned.
 
-In addition, because the GlobalAttributes are mapped to a table row, it needs an "objectId" so that xdb service can know which row of the table to load as GlobalAttributes for the ProcessExecution.
+In addition, because the GlobalAttributes are mapped to a table row, it needs an "globalAttributePkValue" so that xdb service can know which row of the table to load as GlobalAttributes for the ProcessExecution.
 
 The code to start a process will be like below
 ```python
@@ -359,7 +362,7 @@ client.start_object_process(
     UserSignupProcess, # Process class 
     input,  # input for stating state if applicable
     ProcessStartOptions( # optional configuration like IdReusePolicy, initial data attributes
-      "userId123", # objectId for primary key if using GlobalAttribute
+      "userId123", # globalAttributePkValue is required if using GlobalAttribute
       ...
     )
 )
@@ -382,7 +385,7 @@ Below are the system tables that will be required to install into the database:
 | start_time| datetime| the start time|
 | timeout_seconds| int| the timeout|
 | history_event_id_sequence| int| the sequence number to generate history_event_id for history_event table|
-| info| blob| store additional static info like processType, workerUrl, tableName and objectId value, use blob for extension|
+| info| blob| store additional static info like processType, workerUrl, tableName and globalAttributePkValue value, use blob for extension|
 
 Because of "IdReusePolicy" of ProcessId, "is_current" is needed to know which is the latest/current execution for the same ProcessId.
 
@@ -573,9 +576,9 @@ class UserSignupProcess(Process):
 The code to start a process will be like below
 ```python
 
-client.start_object_process("user-signup-process-"+user_id, UserSignupProcess , None,  # None because the startingState doesn't need input
+client.start_process_execution("user-signup-process-"+user_id, UserSignupProcess , None,  # None because the startingState doesn't need input
     ProcessStartOptions(
-       object_id = user_id, # id for mapping global attribute to a database table row
+       global_attribute_pk_value = user_id, # for mapping global attribute to a database table row
        initial_upsert_global_attributes = {
            "form": form_input, 
            "status": "waiting",
@@ -588,7 +591,7 @@ client.start_object_process("user-signup-process-"+user_id, UserSignupProcess , 
 
 With the above setup(database, worker and client code), here is how they will be executed internally in XDB service:
 
-#### 1: client.start_object_process
+#### 1: client.start_process_execution
 This request is sent to the API service of a XDB service. The API service will atomically(using database transaction):
 * Insert a new record into `xdb_sys_process_execution` if not exists 
 * Insert a new record into `xdb_sys_timer_task`
