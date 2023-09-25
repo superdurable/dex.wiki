@@ -191,7 +191,7 @@ To wrap up the goal of XDB, these are the concepts that XDB will implement and e
   * **worker**: part of the XDB application. The implementation of process using the XDB programming models, using XDB SDKs. It exposes REST APIs to be called by XDB service, which works as "worker" of the process. 
   * **client**: another part of the application that needs to interact with the process: start, stop, waitForCompletion, getResults, invoking RPC etc
 * **XDB service**: the service of XDB as an extension of the user database
-* Database: a regular OLTP database that XDB will be extended from, to provide this XDB programming model 
+* **Database**: a regular OLTP database that XDB will be extended from, to provide this XDB programming model 
 
 Within the programming model:
 
