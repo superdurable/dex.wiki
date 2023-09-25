@@ -474,7 +474,7 @@ xdb service has to use database transaction to ensure only one execution is star
 This table will let the transaction easily implement the atomic operation. Without this, the locking on `xdb_sys_process_execution` 
 could be in-efficient and hard to implement properly . 
 
-#### xdb_sys_history
+#### xdb_sys_history_event
 | Column | Type| Description                                                                                                                                       | 
 |:---------------|:----|:----| 
 |     process_execution_id(PK)| string      | the process execution id  |
