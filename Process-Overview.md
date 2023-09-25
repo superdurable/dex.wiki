@@ -23,6 +23,7 @@
     * RPC can have same access to Persistence, LocalQueue and GlobalQueue, and even start new threads of AsyncState.
 
 Below is the concept hierarchy diagram:
-<img width="842" alt="Screenshot 2023-09-24 at 7 08 42 PM" src="https://github.com/xdblab/xdb/assets/4523955/a1bf19fb-72db-4d4c-9b56-ef89078f390f">
+
+<img width="846" alt="Screenshot 2023-09-24 at 7 10 02 PM" src="https://github.com/xdblab/xdb/assets/4523955/e390cd61-cf41-4fd9-b01a-6e28a42f3ca7">
 
  
