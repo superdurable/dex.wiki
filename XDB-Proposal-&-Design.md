@@ -374,7 +374,7 @@ As mentioned above, to extend the database, some system tables are needed by xdb
 
 Below are the system tables that will be required to install into the database:
 
-#### xdb_sys_process_execution 
+#### xdb_sys_process_executions
 
 | Column | Type| Description                                                                                                                                       | 
 |:---------------|:----|:----| 
@@ -389,7 +389,7 @@ Below are the system tables that will be required to install into the database:
 
 Because of "IdReusePolicy" of ProcessId, "is_current" is needed to know which is the latest/current execution for the same ProcessId.
 
-#### xdb_sys_local_attribute
+#### xdb_sys_local_attributes
 
 | Column | Type| Description                                                                                                                                       | 
 |:---------------|:----|:----| 
@@ -400,7 +400,7 @@ Because of "IdReusePolicy" of ProcessId, "is_current" is needed to know which is
 
 The primary key is composed by three columns: process_execution_id and key. 
 
-#### xdb_sys_async_state_execution 
+#### xdb_sys_async_state_executions 
 
 | Column | Type| Description                                                                                                                                       | 
 |:---------------|:----|:----| 
@@ -460,7 +460,7 @@ GlobalQueue is much more complicated than LocalQueue. We omit it for this design
 Above are the critical system tables that you need to understand as design proposal. 
 There are more tables that are necessary for implementation, but you don't have to fully understand if you don't contribute to XDB directly. 
 
-#### xdb_sys_process_current_execution 
+#### xdb_sys_process_current_executions 
 
 | Column | Type| Description                                                                                                                                       | 
 |:---------------|:----|:----| 
@@ -474,7 +474,7 @@ xdb service has to use database transaction to ensure only one execution is star
 This table will let the transaction easily implement the atomic operation. Without this, the locking on `xdb_sys_process_execution` 
 could be in-efficient and hard to implement properly . 
 
-#### xdb_sys_history_event
+#### xdb_sys_history_events
 | Column | Type| Description                                                                                                                                       | 
 |:---------------|:----|:----| 
 |     process_execution_id(PK)| string      | the process execution id  |
