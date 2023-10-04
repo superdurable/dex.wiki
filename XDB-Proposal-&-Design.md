@@ -6,6 +6,7 @@ The doc will make quotes from the article ["The Modern Transactional Stack"](htt
 
 ### Revision
 * 09/24/2023: changed `objectId` to `globalAttributePkValue` to be more clear for what it is
+* 10/04/2023: changed to implement local queue in XDB by default, and use Pulsar as optional
 
 # Goal
 
@@ -260,7 +261,7 @@ This section will describe the high level design of this project.
 It will start from XDB users' point of view -- what is the interaction between XDB applications and XDB service.
 And then go to the architecture of XDB service -- how XDB service interact with its dependencies.
 
-Finally we discuss the actual dependencies that this project will start with -- Apache Pulsar.
+Finally we discuss the actual dependencies that this project will use.
 
 ## Internal implementation concepts
 Here are the more concepts names that we will be using:
@@ -328,9 +329,13 @@ The end goal of of the XDB project is to support any databases as long as it sat
 * Has transaction or conditional write for writing multiple records in multiple tables atomically
 * Has change data capture(CDC) support 
 
-As the initial phase of the project, MySQL, Postgres and MongoDB will be implemented first with making sure any other databases can be supported easily .
+As the initial phase of the project, MySQL, Postgres and (maybe MongoDB) will be implemented first with making sure any other databases can be supported easily .
 
-Apache Pulsar will be chosen as the MessageQueue for the initial phase of the project. Technically, some other message queues can be used as long as it satisfy the requirements:
+Async execution needs to have some "queue" with backoff retry + timers. XDB will implement task queue internally using database (Similar to Cadence/Temporal but also in a different architecture for scalability) . 
+
+However, the ideal solution is to use a separate Message queue with CDC for this async implementation. Although this may be difficult for open-source users as it requires operation of a message queue. So the message queue dependency needs to be optional.
+
+In the future, MessageQueue like Apache Pulsar will be used. Technically, other message queues can be used as long as it satisfy the requirements:
 * Has backoff retry & DLQ on consuming
 * Has consumer group for using different cursors on consuming by different consumers 
 * Has delayed message deliver for building durable timers
@@ -599,7 +604,7 @@ This request is sent to the API service of a XDB service. The API service will a
 * Because `UserSignupProcess` has a starting state, API service will also insert a new record to `xdb_sys_async_state_execution`
   * SubmitState doesn't implement `wait_until`, so the `wait_until_status` will be "skipped"
 
-#### 2: CDC->Pulsar->AsyncService 1
+#### 2: AsyncService:1
 The AsyncService will receive two events because of the above transaction in the user database:
 * A new timer
 * A new AsyncStateExecution 
@@ -607,7 +612,7 @@ The AsyncService will receive two events because of the above transaction in the
 For the new timer, AsyncService will produce a new "delayed message" back to Plusar to wait for the timer to fire. 
 When the timer fires, AsyncService will process the timer. Here omits this timeout scenario, to focus on the normal case. It should be straightforward to implement the timeout in API service. 
 
-For the new AsyncStateExecution, AsyncService will make a callback to worker to execute the `SubmitState.execute` API implementation. The worker implementation will then send an email to user. The callback is controlled with backoff retry which can be easily done with Pulsar. 
+For the new AsyncStateExecution, AsyncService will make a callback to worker to execute the `SubmitState.execute` API implementation. The worker implementation will then send an email to user. The callback is controlled with backoff retry which can be easily done with timer queue in AsyncService. 
 
 Note that before AsyncService invoke the State APIs, it will load the attributes from user tables according to the PersistenceLoadingPolicy -- load the global and local attributes from user table and xdb_sys_local_attribute table.
 
@@ -617,8 +622,8 @@ On receiving this StateDecision, AsyncService will atomically:
 * update the status of the current AsyncStateExecution
 * write a new AsyncStateExecution for the next state `VerifyState` 
 
-#### 3: CDC->Pulsar->AsyncService 2
-The new AsyncStateExecution for `VerifyState` again will go through CDC->Pulsar and finally delivered to AsyncService as another event.
+#### 3: TaskQueue:2
+The new AsyncStateExecution for `VerifyState` again will go through TaskQueue and finally delivered to AsyncService as another event.
 
 This time, the state needs `wait_until` API. So AsyncService will call back to worker `VerifyState.wait_until` to execute the API implementation. It will return:
 ```
@@ -634,8 +639,8 @@ To handle this commandRequest, AsyncService will atomically:
 * if there is no, it will then mark the status to "waiting_commands_completed" with the commandRequest
 * it will also write a new record to the xdb_sys_timer_tasks for the TimerCommand of 24 hours
 
-#### 4: CDC->Pulsar->AsyncService 3
-AsynService will receive an event for the new timer task that just added. Similarly like last time, it will produce a "delayed deliver message" to Pulsar for waiting the timer to fire.
+#### 4: AsyncService:3
+AsynService will receive an event for the new timer task that just added. Similarly like last time, it will produce a "timer task" to AsyncService for waiting the timer to fire.
 
 #### 5: After 24 hours
 Assuming nothing changes for 24 hours, so the timer fires as the "delayed delivered message" arrives. 
@@ -656,18 +661,18 @@ Therefore, it will:
 * add the timer fired to the "wait_until_command_results"
 * clean up the timer tasks
 
-#### 7: CDC->Pulsar->AsyncService 4
+#### 7: AsyncService:4
 On receiving event that an AsyncStateExecution is "running", AsyncService will then invoke the `VerifyState.execute` API with the commandResults. The commandResults contain information that the timer has fired, but no message received for the LocalQueue.
 
-Similar to CDC->Pulsar->AsyncService 1, XDB service will load attributes before invoking the API.
+Similar to AsyncService:1, XDB service will load attributes before invoking the API.
 
 Therefore, worker will go to the branch to send a "Reminder Email" to user, and then return a StateDecision to go back to the VerifyState again.
 
 On receiving the StateDecision, AsyncService will mark the current StateExecution as completed, and insert a new record for AsyncStateExecution.
 
-#### 7: CDC->Pulsar->AsyncService 5 + 6
+#### 7: AsyncService: 5 + 6
 
-**Then, the same thing will happen again like in "CDC->Pulsar->AsyncService 2" and "CDC->Pulsar->AsyncService 3" to execute the new AsyncStateExecution's `wait_until` and start at timer.** 
+**Then, the same thing will happen again like in "AsyncService: 2" and "AsyncService: 3" to execute the new AsyncStateExecution's `wait_until` and start at timer.** 
 
 #### 8: Invoke verify RPC within 24 hours
 This time, the signup user clicks a link in the email, which will invoke an RPC from client:
@@ -692,7 +697,7 @@ This RPC response will be processed by API service, atomically:
   * if yes, then add the message to the "wait_until_command_results", mark the wait_until_status to completed and execute_status to running
 
 
-#### 10: CDC->Pulsar->AsyncService 7
+#### 10: AsyncService: 7
 On receiving event that an AsyncStateExecution is "running", AsyncService will then invoke the `VerifyState.execute` API with the commandResults. 
 
 This timer, the commandResults contain information that the LocalQueueCommand has completed. So it will send an "welcome email" to signup user, and return a StateDecision to complete the process. 
