@@ -1,0 +1,63 @@
+## 1.0
+- [ ] StartProcessExecution API
+  - [x] Basic
+  - [x] ProcessIdReusePolicy
+  - [x] Process timeout
+  - [ ] Retention policy after closed
+- [ ] Executing `wait_until`/`execute` APIs
+  - [x] Basic sequential execution
+  - [x] Parallel execution of multiple states
+  - [x] StateOption: WaitUntil/Execute API timeout and retry policy
+  - [x] AsyncState failure policy for recovery
+- [ ] StateDecision
+  - [x] Single next State
+  - [x] Multiple next states
+  - [x] Force completing process
+  - [x] Graceful completing process
+  - [x] Force fail process
+  - [x] Dead end
+  - [ ] Conditional complete process with checking queue emptiness
+- [ ] Commands
+  - [x] AnyOf waitingType
+  - [x] AllOf waitingType
+  - [x] TimerCommand
+- [x] LocalQueue
+  - [x] LocalQueueCommand
+  - [x] MessageId for deduplication
+  - [x] SendMessage API without RPC
+- [ ] LocalAttribute persistence
+  - [ ] LoadingPolicy (attribute selection + no locking)
+  - [ ] InitialUpsert
+  - [ ] Exclusive+Shared LockingPolicy
+- [x] GlobalAttribute  persistence
+  - [x] LoadingPolicy (attribute selection + no locking)
+  - [x] InitialUpsert
+  - [x] Multi-tables
+  - [ ] Exclusive+Shared LockingPolicy
+- [ ] RPC
+  - [ ] Basic
+  - [ ] Persistence
+  - [ ] Communication
+- [x] API error handling for canceled, failed, timeout, terminated
+- [x] StopProcessExecution API
+- [ ] WaitForStateCompletion API
+- [ ] ResetStateExecution for operation
+- [x] DescribeProcessExecution API
+- [ ] WaitForProcessCompletion API
+- [ ] More history events for operation/debugging
+
+## Future
+
+- [ ] Skip timer API for testing/operation
+- [ ] Dynamic attributes and queue definition
+- [ ] State options overridden dynamically
+- [ ] Consume more than one messages in a single command with FIFO/BestMatch policies
+- [ ] WaitingType: AnyCombinationsOf
+- [ ] GlobalQueue
+- [ ] CronSchedule
+- [ ] Batch operation
+- [ ] DelayStart
+- [ ] Caching (with Redis, etc)
+- [ ] Custom Database Query
+- [ ] SearchAttribute (with ElasticSearch, etc)
+- [ ] ExternalAttribute (with S3, Snowflake, etc)
