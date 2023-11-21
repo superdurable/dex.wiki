@@ -1,4 +1,6 @@
 ## 1.0
+- [ ] Cluster mode for AsyncService
+- [ ] ListProcessExecutions API
 - [ ] StartProcessExecution API
   - [x] Basic
   - [x] ProcessIdReusePolicy
