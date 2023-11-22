@@ -5,7 +5,7 @@
   - [x] Basic
   - [x] ProcessIdReusePolicy
   - [x] Process timeout
-  - [ ] Retention policy after closed
+  - [ ] History/Retention/Cleanup policy 
 - [ ] Executing `wait_until`/`execute` APIs
   - [x] Basic sequential execution
   - [x] Parallel execution of multiple states
