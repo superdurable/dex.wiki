@@ -1,6 +1,6 @@
 ## What is XDB
 
-* [Proposal and design of XDB](https://github.com/xdblab/xdb/wiki/XDB-Proposal-&-Design)
+* [Proposal and design of Dex(previously XDB)](https://github.com/superdurable/dex/wiki/DEX(previously-XDB)-Proposal-&-Design)
 * [Development Plan](./DevelopmentPlan)
 
 ### Concepts
